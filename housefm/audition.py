@@ -91,11 +91,69 @@ def compare_all(old_path: str) -> list[tuple[str, np.ndarray]]:
     return out
 
 
+def candidates(insts=("felt", "organ")) -> list[tuple[str, np.ndarray]]:
+    """Instruments being tried out: each on chords, then in a little lo-fi phrase (with bass and a melody)."""
+    from duskfm import synth
+    from duskfm.compose import NAMES
+    beat = 60 / 80
+    prog = [(57, 60, 64, 67), (55, 59, 62, 65), (53, 57, 60, 64), (52, 55, 59, 62)]
+
+    def lay(out, x, at):
+        i = int(at * SR)
+        out[i:i + len(x)] += x[: len(out) - i]
+
+    items = []
+    for inst in insts:
+        chords = np.zeros(int((16 * beat + 1.8) * SR))
+        for bar, ch in enumerate(prog):
+            for k, n in enumerate(ch):
+                lay(chords, synth.render(inst, n, 3.8 * beat, 0.55, 0.3), (bar * 4 * beat + k * 0.018))
+        phrase = chords * 0.8
+        for bar, root in enumerate((45, 43, 41, 40)):
+            for b, n, ln in ((0, root, 2.5), (2.5, root + 7, 0.9)):
+                lay(phrase, synth.render("bass", n, ln * beat, 0.85, 0.0), (bar * 4 + b) * beat)
+        for k, n in enumerate((76, 74, 72, None, 74, 72, 69, None, 72, 69, 67, None, 69, 67, 64, None)):
+            if n:
+                lay(phrase, synth.render("felt" if inst == "organ" else inst, n, 0.9 * beat, 0.5, 0.3) * 0.9, k * beat)
+        items += [(f"{NAMES[inst]}: chords", chords), (f"{NAMES[inst]}: in a lo-fi phrase", phrase)]
+    return items
+
+
+def basses() -> list[tuple[str, np.ndarray]]:
+    """The same felt-piano phrase with each bass: the current one, an upright, a fingered electric."""
+    from duskfm import synth
+    beat = 60 / 80
+    prog = [(57, 60, 64, 67), (55, 59, 62, 65), (53, 57, 60, 64), (52, 55, 59, 62)]
+
+    def lay(out, x, at):
+        i = int(at * SR)
+        out[i:i + len(x)] += x[: len(out) - i]
+    base = np.zeros(int((16 * beat + 1.8) * SR))
+    for bar, ch in enumerate(prog):
+        for k, n in enumerate(ch):
+            lay(base, synth.render("felt", n, 3.8 * beat, 0.5, 0.3) * 0.75, bar * 4 * beat + k * 0.018)
+    for k, n in enumerate((76, 74, 72, None, 74, 72, 69, None, 72, 69, 67, None, 69, 67, 64, None)):
+        if n:
+            lay(base, synth.render("felt", n, 0.9 * beat, 0.5, 0.3) * 0.8, k * beat)
+    out = []
+    for name, inst in (("bass: the current one", "bass"), ("bass: upright", "upright"), ("bass: fingered electric", "ebass")):
+        x = base.copy()
+        for bar, root in enumerate((45, 43, 41, 40)):
+            for b, n, ln in ((0, root - 12, 2.5), (2.5, root - 5, 0.9)):
+                lay(x, synth.render(inst, n, ln * beat, 0.85, 0.0) * 1.2, (bar * 4 + b) * beat)
+        out.append((name, x))
+    return out
+
+
 def clips(which: str | None = None, old: str | None = None) -> list[tuple[str, np.ndarray]]:
     if which == "keys":
         return level(compare_keys())
     if which == "compare" and old:
         return level(compare_all(old))
+    if which == "candidates":
+        return level(candidates())
+    if which == "basses":
+        return level(basses())
     from duskfm import synth
     from duskfm.fx import Chorus, Dust, Rain, Reverb, Tape
     rng = np.random.default_rng(7)
