@@ -7,7 +7,9 @@
   `aplay` on an ALSA surround device, `pw-cat`, or `null` for tests, paced to real time). The old app
   (github.com/frank-lynam/famp) muted channels with amixer instead.
 - **Sources** are `audio.Source` subclasses (`block()` -> stereo float, `label`, `settings()`, `change()`):
-  `DuskSource` today; an MP3 folder and YouTube Music are meant to be new sources, not new plumbing.
+  `DuskSource` and `youtube.YouTubeSource` (ytmusicapi to search, yt-dlp + node for streams, ffmpeg to decode;
+  a queue with radio). The server keeps both and switches the mixer between them; an MP3 folder is meant to be
+  another source, not new plumbing. Tabs in the app only change the view: playing something switches the source.
 - **The app** is `ui.html` (one page, no build, vanilla JS) over `server.py` (stdlib `ThreadingHTTPServer`: a JSON
   API, `/api/events` server-sent events so every phone stays in sync). Settings live in
   `~/.config/housefm/config.json` (`HOUSEFM_CONFIG` overrides).

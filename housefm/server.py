@@ -15,7 +15,10 @@ from importlib import resources
 from pathlib import Path
 
 from . import __version__
+from urllib.parse import parse_qs, urlparse
+
 from .audio import CHANNEL_NAMES, DuskSource, Mixer, Tone, alsa_cards
+from .youtube import YouTubeSource
 
 CONFIG = Path(os.environ.get("HOUSEFM_CONFIG", Path.home() / ".config" / "housefm" / "config.json"))
 
@@ -27,6 +30,7 @@ DEFAULTS = {
         {"id": "outside", "name": "Outside", "channels": [4, 5], "on": False, "volume": 60},
     ],
     "source": {"kind": "duskfm", "style": 0.0, "energy": 0.45, "drift": False, "boost": 0.0, "rain": 0.0},
+    "youtube": {"queue": [], "index": -1, "radio": True},
 }
 
 
@@ -43,9 +47,13 @@ class House:
         self.changed = threading.Condition()
         self.version = 0
         self.mixer = Mixer(self.cfg, on_change=self.bump)
-        s = self.cfg["source"]
-        self.mixer.set_source(DuskSource(style=s["style"], energy=s["energy"], drift=s["drift"], boost=s["boost"],
-                                         rain=s["rain"]))
+        s, y = self.cfg["source"], self.cfg["youtube"]
+        self.sources = {"duskfm": DuskSource(style=s["style"], energy=s["energy"], drift=s["drift"], boost=s["boost"],
+                                             rain=s["rain"]),
+                        "youtube": YouTubeSource()}
+        yt = self.sources["youtube"]
+        yt.queue, yt.index, yt.radio = list(y.get("queue") or []), int(y.get("index", -1)), bool(y.get("radio", True))
+        self.mixer.set_source(self.sources.get(s.get("kind"), self.sources["duskfm"]))
         self.mixer.playing = self.cfg["playing"]
         self.mixer.start()
         threading.Thread(target=self.watch_label, daemon=True).start()
@@ -57,8 +65,11 @@ class House:
 
     def save(self):
         with self.lock:
-            src = self.mixer.source.settings()
-            self.cfg["source"].update({k: src[k] for k in ("style", "energy", "drift", "boost", "rain") if k in src})
+            src = self.sources["duskfm"].settings()
+            self.cfg["source"].update({k: src[k] for k in ("style", "energy", "drift", "boost", "rain")})
+            self.cfg["source"]["kind"] = self.kind
+            yt = self.sources["youtube"]
+            self.cfg["youtube"] = {"queue": yt.queue[-200:], "index": yt.index - max(0, len(yt.queue) - 200), "radio": yt.radio}
             self.cfg["playing"] = self.mixer.playing
             CONFIG.parent.mkdir(parents=True, exist_ok=True)
             tmp = CONFIG.with_suffix(".tmp")
@@ -66,12 +77,20 @@ class House:
             tmp.replace(CONFIG)
         self.bump()
 
+    @property
+    def kind(self) -> str:
+        return next(k for k, v in self.sources.items() if v is self.mixer.source)
+
+    def use(self, kind: str):
+        if self.sources[kind] is not self.mixer.source:
+            self.mixer.set_source(self.sources[kind])
+
     def watch_label(self):
         """What's playing changes on its own (a new key, a new style): tell the phones."""
         last = None
         while True:
             time.sleep(1)
-            now = (self.mixer.label, self.mixer.error)
+            now = (self.mixer.label, self.mixer.error, self.sources["youtube"].error, self.sources["youtube"].index)
             if now != last:
                 last = now
                 self.bump()
@@ -79,9 +98,11 @@ class House:
     def state(self) -> dict:
         c = self.cfg
         return {"version": self.version, "app": __version__, "playing": self.mixer.playing,
-                "nowPlaying": self.mixer.label if self.mixer.playing else "", "error": self.mixer.error,
+                "nowPlaying": self.mixer.label if self.mixer.playing else "",
+                "error": self.mixer.error or (self.sources["youtube"].error if self.kind == "youtube" else None),
                 "master": c["master"], "zones": c["zones"],
-                "source": {"kind": "duskfm", **self.mixer.source.settings()},
+                "source": {"kind": self.kind, "duskfm": self.sources["duskfm"].settings(),
+                           "youtube": self.sources["youtube"].settings()},
                 "output": {k: c[k] for k in ("backend", "card", "channels", "device", "target")},
                 "channelNames": CHANNEL_NAMES.get(int(c["channels"]), [f"channel {i + 1}" for i in range(int(c["channels"]))]),
                 "cards": alsa_cards(), "testing": self.mixer.test[0] if self.mixer.test else None}
@@ -113,9 +134,26 @@ class House:
         elif what == "removezone":
             c["zones"] = [z for z in c["zones"] if z["id"] != body.get("id")]
         elif what == "source":
-            m.source.change(**{k: v for k, v in body.items() if k in ("style", "energy", "drift", "boost", "rain", "preset", "next")})
-            if body.get("preset") or body.get("next"):
+            if body.get("kind") in self.sources:
+                self.use(body["kind"])
+            dusk = self.sources["duskfm"]
+            dusk.change(**{k: v for k, v in body.items() if k in ("style", "energy", "drift", "boost", "rain", "preset", "next")})
+            if (body.get("preset") or body.get("next")) and m.source is dusk:
                 m.flush()                                    # a new section now, not after what's already queued
+        elif what == "youtube":
+            yt, op = self.sources["youtube"], body.get("op")
+            if op in ("play", "add"):
+                items = self.sources["youtube"].music.tracks(body["kind"], body["id"])
+                if not items:
+                    raise ValueError("nothing playable there")
+                yt.change(op=op, items=items)
+                if op == "play" or not m.playing:
+                    self.use("youtube")
+                    m.playing = True
+            else:
+                yt.change(op=op, index=body.get("index"), radio=body.get("radio"))
+            if m.source is yt and op in ("play", "next", "jump", "remove"):
+                m.flush()
         elif what == "test":
             ch = int(body["channel"])
             if not 0 <= ch < int(c["channels"]):
@@ -170,6 +208,13 @@ class Handler(BaseHTTPRequestHandler):
             self.json(self.house.state())
         elif path == "/api/events":
             self.events()
+        elif path == "/api/search":
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                self.json({"results": self.house.sources["youtube"].music.search((q.get("q") or [""])[0][:200],
+                                                                                  (q.get("kind") or ["songs"])[0])})
+            except Exception as e:                       # YouTube didn't answer: say so, in the app
+                self.json({"error": f"search failed: {e}"}, 502)
         else:
             self.json({"error": "not found"}, 404)
 
@@ -183,6 +228,8 @@ class Handler(BaseHTTPRequestHandler):
             self.json(self.house.act(path[5:], body))
         except (ValueError, KeyError, TypeError) as e:
             self.json({"error": str(e)}, 400)
+        except Exception as e:                            # YouTube (or the network) failing: tell the app why
+            self.json({"error": f"{type(e).__name__}: {str(e)[:200]}"}, 502)
 
     def events(self):
         """Server-sent events: the whole state whenever it changes (and a heartbeat), for every open phone."""

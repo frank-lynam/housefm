@@ -91,6 +91,31 @@ select,input[type=text]{width:100%;font:600 16px/1.2 inherit;color:var(--ink);ba
 .zonecfg{border-top:1px solid var(--line);padding-top:12px;margin-top:14px}
 .zonecfg:first-of-type{border-top:0;margin-top:0;padding-top:0}
 .foot{color:var(--dim);font-size:12px;text-align:center;margin-top:24px}
+/* now playing: art and progress */
+.now .what{display:flex;align-items:center;gap:12px}
+.now .what > div{min-width:0}
+.art{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none;background:var(--card2)}
+.progress{grid-column:1/-1;height:4px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:-2px}
+.progress i{display:block;height:100%;width:0;background:var(--glow)}
+/* the music: which source */
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--card);border-radius:14px;padding:4px;margin:0 0 12px}
+.seg button{appearance:none;border:0;background:transparent;color:var(--dim);font:800 15px/1 inherit;padding:12px 8px;border-radius:11px;cursor:pointer}
+.seg button.on{background:var(--card2);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--lilac)}
+input[type=search]{width:100%;font:600 17px/1.2 inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:13px 14px;-webkit-appearance:none}
+input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
+#ytKinds{margin:10px -2px 4px}
+.list{display:grid;grid-template-columns:minmax(0,1fr);gap:2px;margin-top:6px}   /* rows never wider than the card */
+.it{display:flex;align-items:center;gap:12px;padding:8px 6px;border-radius:12px;cursor:pointer}
+.it:active{background:var(--card2)}
+.it img,.it .ph{width:46px;height:46px;border-radius:8px;object-fit:cover;flex:none;background:var(--card2)}
+.it .t{flex:1;min-width:0}
+.it .t b{display:block;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .t small{display:block;font-size:13px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .x{appearance:none;border:0;background:var(--card2);color:var(--ink);width:38px;height:38px;border-radius:12px;font:700 18px/1 inherit;cursor:pointer;flex:none}
+.it.cur{background:rgba(255,154,107,.12)}
+.it.cur .t b{color:var(--glow)}
+.it.past{opacity:.45}
+.hint{color:var(--dim);font-size:14px;padding:10px 4px}
 </style>
 </head>
 <body>
@@ -106,8 +131,9 @@ select,input[type=text]{width:100%;font:600 16px/1.2 inherit;color:var(--ink);ba
   <section id="home">
     <div class="card now" id="now">
       <button class="play" id="play" aria-label="Play">▶</button>
-      <div class="what"><b id="title">duskfm</b><small id="label">paused</small></div>
-      <button class="icon" id="next" aria-label="Next section">⏭</button>
+      <div class="what"><img class="art" id="art" alt="" hidden><div><b id="title">duskfm</b><small id="label">paused</small></div></div>
+      <button class="icon" id="next" aria-label="Next">⏭</button>
+      <div class="progress" id="progress" hidden><i id="progFill"></i></div>
     </div>
 
     <div class="sec">Speakers</div>
@@ -117,7 +143,9 @@ select,input[type=text]{width:100%;font:600 16px/1.2 inherit;color:var(--ink);ba
     </div>
 
     <div class="sec">The music</div>
-    <div class="card">
+    <div class="seg" id="kinds"><button data-k="duskfm">duskfm</button><button data-k="youtube">YouTube Music</button></div>
+    <div class="card" id="duskPanel">
+      <button class="btn glow" id="useDusk" style="width:100%;margin-bottom:12px" hidden>Play duskfm instead</button>
       <div class="chips" id="presets"></div>
       <div class="dial"><div class="ends"><b>lo-fi</b><span>chillwave</span><b>synthwave</b></div>
         <input type="range" class="lilac" min="0" max="100" id="style" aria-label="Style"></div>
@@ -129,7 +157,19 @@ select,input[type=text]{width:100%;font:600 16px/1.2 inherit;color:var(--ink);ba
       <div class="dial"><div class="ends"><b>Rain</b><span>covers voices</span></div>
         <input type="range" class="lilac" min="0" max="100" id="rain" aria-label="Rain"></div>
     </div>
-    <p class="soon">Coming later: your music folder and YouTube Music.</p>
+    <div id="ytPanel" hidden>
+      <div class="card">
+        <form id="searchForm"><input type="search" id="q" placeholder="Search, or paste a YouTube link" enterkeyhint="search" autocomplete="off"></form>
+        <div class="chips" id="ytKinds"><button class="chip on" data-k="songs">Songs</button><button class="chip" data-k="albums">Albums</button><button class="chip" data-k="playlists">Playlists</button></div>
+        <div class="list" id="results"></div>
+      </div>
+      <div class="sec">Up next</div>
+      <div class="card">
+        <div class="row" style="margin:0 0 6px"><span>Radio<small>when the queue ends, keep going with similar songs</small></span><button class="switch" id="radio" aria-label="Radio"></button></div>
+        <div class="list" id="queue"></div>
+      </div>
+    </div>
+    <p class="soon">Your music folder is next.</p>
   </section>
 
   <section id="setup" class="setup" hidden>
@@ -180,13 +220,48 @@ function showError(msg) { const e = $("error"); e.textContent = msg || ""; e.hid
 
 // --- static wiring
 $("play").onclick = () => post("play", {playing: !S.playing});
-$("next").onclick = () => post("source", {next: true});
+$("next").onclick = () => S.source.kind === "youtube" ? post("youtube", {op: "next"}) : post("source", {next: true});
+let shown = null, ytKind = "songs", searchSeq = 0, posAt = 0;
+for (const b of $("kinds").children) b.onclick = () => { shown = b.dataset.k; render(S); };   // looking, not switching
+$("useDusk").onclick = () => post("source", {kind: "duskfm"});
+for (const b of $("ytKinds").children) b.onclick = () => {
+  ytKind = b.dataset.k; for (const x of $("ytKinds").children) x.classList.toggle("on", x === b);
+  if ($("q").value.trim()) search();
+};
+$("searchForm").onsubmit = e => { e.preventDefault(); $("q").blur(); search(); };
+$("radio").onclick = () => post("youtube", {op: "radio", radio: !S.source.youtube.radio});
+async function search() {
+  const q = $("q").value.trim(), box = $("results"), seq = ++searchSeq;
+  if (!q) { box.textContent = ""; return; }
+  box.innerHTML = `<div class="hint">Searching…</div>`;
+  const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&kind=${ytKind}`);
+  const j = await r.json().catch(() => ({}));
+  if (seq !== searchSeq) return;                       // a newer search has started
+  if (!r.ok) { box.innerHTML = `<div class="hint">${esc(j.error || "Search didn't work")}</div>`; return; }
+  box.textContent = "";
+  if (!j.results.length) box.innerHTML = `<div class="hint">Nothing found.</div>`;
+  for (const it of j.results) {
+    const row = item(it.thumb, it.title, it.subtitle, "+", () => ytAdd(it, row));
+    row.onclick = () => { row.style.opacity = .5; post("youtube", {op: "play", kind: it.kind, id: it.id}).then(() => row.style.opacity = ""); };
+    box.append(row);
+  }
+}
+function ytAdd(it, row) { row.querySelector(".x").textContent = "✓"; post("youtube", {op: "add", kind: it.kind, id: it.id}); }
+function item(img, title, sub, btn, onBtn) {
+  const row = document.createElement("div"); row.className = "it";
+  row.innerHTML = `${img ? `<img alt="" loading="lazy">` : `<span class="ph"></span>`}<div class="t"><b></b><small></small></div>${btn ? `<button class="x"></button>` : ""}`;
+  if (img) row.querySelector("img").src = img;
+  row.querySelector("b").textContent = title; row.querySelector("small").textContent = sub || "";
+  if (btn) { const x = row.querySelector(".x"); x.textContent = btn; x.onclick = e => { e.stopPropagation(); onBtn(); }; }
+  return row;
+}
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 slider($("master"), v => post("master", {volume: v}), v => $("masterOut").value = v);
 slider($("style"), v => post("source", {style: v / 100}));
 slider($("energy"), v => post("source", {energy: v / 100}));
 slider($("boost"), v => post("source", {boost: v}), v => $("boostOut").textContent = v > 0 ? `+${v} dB` : "off");
 slider($("rain"), v => post("source", {rain: v / 100}));
-$("drift").onclick = () => post("source", {drift: !S.source.drift});
+$("drift").onclick = () => post("source", {drift: !S.source.duskfm.drift});
 $("gear").onclick = () => { const s = $("setup").hidden; $("setup").hidden = !s; $("home").hidden = s; $("gear").textContent = s ? "✕" : "⚙︎"; };
 $("card").onchange = e => post("output", {card: e.target.value});
 $("channels").onchange = e => post("output", {channels: +e.target.value});
@@ -200,9 +275,24 @@ function render(s) {
   $("play").textContent = s.playing ? "❚❚" : "▶";
   $("play").setAttribute("aria-label", s.playing ? "Pause" : "Play");
   $("now").classList.toggle("paused", !s.playing);
-  $("label").innerHTML = s.playing ? `<span class="eq"><i></i><i></i><i></i></span>${esc(s.nowPlaying || "tuning in…")}` : "paused";
+  const yt = s.source.youtube, onYT = s.source.kind === "youtube", t = onYT ? yt.track : null;
+  $("title").textContent = t ? t.title : onYT ? "YouTube Music" : "duskfm";
+  const sub = t ? t.artist : onYT ? "search for something to play" : s.nowPlaying;
+  $("label").innerHTML = s.playing && (t || !onYT) ? `<span class="eq"><i></i><i></i><i></i></span>${esc(sub || "tuning in…")}` : (t ? esc(t.artist) + " · paused" : onYT ? esc(sub) : "paused");
+  $("art").hidden = !(t && t.thumb); if (t && t.thumb && $("art").src !== t.thumb) $("art").src = t.thumb;
+  $("progress").hidden = !(t && t.duration); posAt = performance.now();
+  $("next").setAttribute("aria-label", onYT ? "Next song" : "Next section");
+  if (shown === null) shown = s.source.kind;
+  for (const b of $("kinds").children) {
+    b.classList.toggle("on", b.dataset.k === shown);
+    b.textContent = (b.dataset.k === "youtube" ? "YouTube Music" : "duskfm") + (b.dataset.k === s.source.kind ? " ♪" : "");
+  }
+  $("useDusk").hidden = s.source.kind === "duskfm";
+  $("duskPanel").hidden = shown !== "duskfm"; $("ytPanel").hidden = shown !== "youtube";
+  $("radio").classList.toggle("on", !!yt.radio);
+  drawQueue(yt);
   setVal($("master"), s.master);
-  const src = s.source;
+  const src = s.source.duskfm;
   setVal($("style"), Math.round(src.style * 100));
   setVal($("energy"), Math.round(src.energy * 100));
   setVal($("boost"), src.boost);
@@ -214,11 +304,30 @@ function render(s) {
 }
 const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const PRESET_AT = {lofi: [0, .45], chillhop: [.12, .65], chillwave: [.5, .45], synthwave: [.92, .6], nightdrive: [1, .85], ambient: [.45, 0]};
+function drawQueue(yt) {
+  const box = $("queue"), sig = JSON.stringify([yt.queue.map(q => q.videoId), yt.index]);
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig; box.textContent = "";
+  if (!yt.queue.length) { box.innerHTML = `<div class="hint">Nothing queued: search above, tap a song to play it, + to queue it.</div>`; return; }
+  const from = Math.max(0, yt.index - 2);
+  yt.queue.slice(from, from + 40).forEach((q, k) => {
+    const i = from + k, row = item(q.thumb, q.title, [q.artist, q.duration ? mmss(q.duration) : ""].filter(Boolean).join(" · "), "×",
+                                   () => post("youtube", {op: "remove", index: i}));
+    row.classList.toggle("cur", i === yt.index); row.classList.toggle("past", i < yt.index);
+    row.onclick = () => post("youtube", {op: "jump", index: i});
+    box.append(row);
+  });
+}
+setInterval(() => {                                  // the progress bar moves between updates
+  if (!S || S.source.kind !== "youtube" || !S.source.youtube.track) return;
+  const t = S.source.youtube.track, pos = t.pos + (S.playing ? (performance.now() - posAt) / 1000 : 0);
+  $("progFill").style.width = Math.min(100, 100 * pos / Math.max(1, t.duration)) + "%";
+}, 500);
 function drawPresets(src) {
   const box = $("presets");
   if (!box.children.length) for (const p of src.presets) {
     const b = document.createElement("button"); b.className = "chip"; b.textContent = p === "nightdrive" ? "night drive" : p === "lofi" ? "lo-fi" : p;
-    b.dataset.p = p; b.onclick = () => post("source", {preset: p}); box.append(b);
+    b.dataset.p = p; b.onclick = () => post("source", {preset: p, kind: "duskfm"}); box.append(b);
   }
   for (const b of box.children) { const at = PRESET_AT[b.dataset.p]; b.classList.toggle("on", !!at && Math.abs(at[0] - src.style) < .02 && Math.abs(at[1] - src.energy) < .02); }
 }

@@ -1,9 +1,9 @@
 # housefm
 
 The house's speakers, from your phone. Each set of speakers is a **zone** on its own channels of one sound card (the
-inside amplifier on the front jack, the outside one on center/LFE, say), with its own on/off and volume. The music
-is [duskfm](https://github.com/frank-lynam/duskfm) for now (lo-fi to synthwave, never the same twice); a music
-folder and YouTube Music are next.
+inside amplifier on the front jack, the outside one on center/LFE, say), with its own on/off and volume. The music is
+[duskfm](https://github.com/frank-lynam/duskfm) (lo-fi to synthwave, never the same twice) or YouTube Music; a music
+folder is next.
 
 It's a custom deployment for one house, so it lives in git only (no PyPI):
 
@@ -14,10 +14,20 @@ housefm                     # then open http://<this machine>:8050/ on your phon
 ```
 
 - **Speakers:** each zone on or off, its volume, and one slider for all of them.
-- **The music:** duskfm's presets, the lo-fi ↔ synthwave dial, energy, drift, boost and rain.
+- **duskfm:** its presets, the lo-fi ↔ synthwave dial, energy, drift, boost and rain.
+- **YouTube Music:** search songs, albums and playlists (or paste a YouTube link); tap to play now, + to queue.
+  Radio carries on with similar songs when the queue runs out. Looking at a tab doesn't change what's playing:
+  playing something does.
 - **Live everywhere:** change something on one phone and every other open phone shows it at once.
 - **Setup** (⚙︎): pick the sound card and how many channels it has, play a chime on each channel to hear where it
   comes out, then give each zone its channels (and a name). Add zones for more amplifiers.
+
+## YouTube Music
+
+Searching uses `ytmusicapi`, and each track's audio comes through `yt-dlp` and `ffmpeg`: the machine needs
+`ffmpeg` and a JavaScript runtime for yt-dlp (`node` or `deno`), and internet access. When YouTube changes something
+and songs stop playing, the fix is nearly always `pip install --user -U yt-dlp` (the app says so when it sees it).
+No account is needed; it plays what YouTube Music offers anyone.
 
 ## Sound access
 

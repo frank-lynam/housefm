@@ -57,6 +57,58 @@ check("ALSA output: the card's 5.1 device, six channels",
 check("PipeWire output, with a target", output_command({"backend": "pipewire", "channels": 6, "target": "amp"})[:2] == ["pw-cat", "--playback"]
       and "--target=amp" in output_command({"backend": "pipewire", "channels": 6, "target": "amp"}))
 
+# --- YouTube Music, offline: a fake YouTube, and a fake decoder that "plays" a short tone per track
+import subprocess  # noqa: E402
+
+from housefm.youtube import YouTubeSource, parse_link, track  # noqa: E402
+
+
+class FakeMusic:
+    def __init__(self):
+        self.radio_calls = 0
+
+    def stream(self, vid):
+        return f"tone:{vid}", {}
+
+    def radio(self, vid, skip):
+        self.radio_calls += 1
+        return [{"videoId": f"r{self.radio_calls}{i}", "title": f"radio {i}", "artist": "x", "duration": 1, "thumb": ""}
+                for i in range(3)]
+
+
+def fake_decoder(url, headers):                     # a quarter second of audio, then the end of the "track"
+    return subprocess.Popen([sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes(44100 * 4 // 4))"],
+                            stdout=subprocess.PIPE)
+
+
+songs = [{"videoId": v, "title": v, "artist": "a", "duration": 1, "thumb": ""} for v in ("s1", "s2", "s3")]
+yt = YouTubeSource(music=FakeMusic(), decoder=fake_decoder)
+yt.change(op="play", items=songs[:1])
+yt.change(op="add", items=songs[1:])
+order = []
+for _ in range(40):
+    b = yt.block()
+    if yt.current and (not order or order[-1] != yt.current["videoId"]) and len(b):
+        order.append(yt.current["videoId"])
+    if len(order) >= 5:
+        break
+check("the queue plays in order, then radio carries on with more", order[:3] == ["s1", "s2", "s3"] and order[3].startswith("r1"),
+      order)
+yt.change(op="jump", index=0)
+yt.block()
+check("jump goes back to a track", yt.current["videoId"] == "s1")
+yt.change(op="play", items=[{"videoId": "now", "title": "now", "artist": "", "duration": 1, "thumb": ""}])
+check("play now goes right after the current track, the rest kept",
+      [q["videoId"] for q in yt.queue[:3]] == ["s1", "now", "s2"] and yt.current["videoId"] == "now",
+      [q["videoId"] for q in yt.queue[:4]])
+check("pasted links: a song, a short link, a playlist; text isn't a link",
+      parse_link("https://music.youtube.com/watch?v=aBhrEv5Z7uc&si=x")["id"] == "aBhrEv5Z7uc"
+      and parse_link("https://youtu.be/aBhrEv5Z7uc")["id"] == "aBhrEv5Z7uc"
+      and parse_link("https://music.youtube.com/playlist?list=PLabc123")["kind"] == "playlist"
+      and parse_link("HOME Resonance") is None)
+check("watch data's thumbnail is found too (it's spelled differently there)",
+      track({"videoId": "v", "title": "t", "thumbnail": [{"url": "a", "width": 60}, {"url": "b", "width": 226}]})["thumb"] == "b")
+
 srv = serve("127.0.0.1", 0)
 port = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -76,6 +128,8 @@ def api(what, body=None):
 code, st = api("state")
 check("the app's page and state are served", code == 200 and urllib.request.urlopen(base + "/").status == 200
       and st["zones"][0]["name"] == "Inside" and st["source"]["kind"] == "duskfm", st)
+check("YouTube Music is there too, with an empty queue and radio on",
+      st["source"]["youtube"]["queue"] == [] and st["source"]["youtube"]["radio"] is True)
 events = []
 
 
@@ -95,10 +149,11 @@ while time.time() < deadline and not (events and "BPM" in events[-1]["nowPlaying
 check("play: the music starts, and the event stream says what's playing", st["playing"] and events
       and "BPM" in events[-1]["nowPlaying"], events[-1:] if events else None)
 code, st = api("zone", {"id": "outside", "on": True, "volume": 35})
+time.sleep(0.5)                                     # the event stream carries it to every phone
 check("a zone switched on, its volume set; every phone hears of it",
       st["zones"][1]["on"] and st["zones"][1]["volume"] == 35 and any(e["zones"][1]["on"] for e in events[-3:]))
 code, st = api("source", {"preset": "synthwave"})
-check("a preset moves the dials", abs(st["source"]["style"] - 0.92) < 0.01)
+check("a preset moves the dials", abs(st["source"]["duskfm"]["style"] - 0.92) < 0.01)
 code, st = api("test", {"channel": 4})
 check("a chime on a channel, while it lasts", st["testing"] == 4)
 time.sleep(3.2)
