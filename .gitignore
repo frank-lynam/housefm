@@ -1,3 +1,6 @@
-famp.playlist
-famp.log
-famp.pid
+__pycache__/
+*.pyc
+dist/
+build/
+*.egg-info/
+.venv/

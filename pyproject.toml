@@ -1,0 +1,21 @@
+[build-system]
+requires = ["flit_core>=3.12,<4"]
+build-backend = "flit_core.buildapi"
+
+[project]
+name = "housefm"
+description = "The house's speakers from your phone: zones on the channels of one sound card, with duskfm playing."
+dynamic = ["version"]   # from housefm.__version__
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Frank Lynam" }]
+requires-python = ">=3.9"
+dependencies = ["duskfm>=0.1", "numpy>=1.22"]
+
+[project.scripts]
+housefm = "housefm.__main__:main"
+
+[tool.flit.sdist]
+include = ["tests/"]
+exclude = ["CLAUDE.md", "AGENTS.md"]

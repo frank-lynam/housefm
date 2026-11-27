@@ -1,0 +1,14 @@
+# A user service: copy to ~/.config/systemd/user/housefm.service (for the account that plays the audio), then
+#   systemctl --user daemon-reload && systemctl --user enable --now housefm
+#   sudo loginctl enable-linger $USER       # keeps it running when that account isn't logged in
+[Unit]
+Description=housefm: the house's speakers, from your phone
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/housefm --port 8050
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
