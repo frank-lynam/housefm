@@ -39,13 +39,13 @@ class Source:
 
 
 class DuskSource(Source):
-    """duskfm: endless lo-fi to synthwave. Its dials, presets, boost and rain are live settings."""
+    """duskfm: endless lo-fi to synthwave. Its dials, presets, mood, boost and rain are live settings."""
     name = "duskfm"
 
-    def __init__(self, style=0.0, energy=0.45, drift=False, boost=0.0, rain=0.0, seed=None):
-        from duskfm.compose import Composer
+    def __init__(self, style=0.0, energy=0.45, drift=False, boost=0.0, rain=0.0, seed=None, mood=None):
+        from duskfm.compose import MOODS, Composer
         from duskfm.engine import Engine
-        self.comp = Composer(seed=seed, style=style, energy=energy, drift=drift)
+        self.comp = Composer(seed=seed, style=style, energy=energy, drift=drift, mood=mood if mood in MOODS else None)
         self.eng = Engine(self.comp, rain=rain, boost=boost)
 
     @property
@@ -56,12 +56,17 @@ class DuskSource(Source):
         return self.eng.render_bar()
 
     def settings(self):
-        from duskfm.compose import PRESETS
+        from duskfm.compose import MOODS, PRESETS
         return {"style": round(self.comp.style, 2), "energy": round(self.comp.energy, 2), "drift": self.comp.drift,
-                "boost": self.eng.boost, "rain": self.eng.rain, "presets": list(PRESETS), "seed": self.comp.seed}
+                "boost": self.eng.boost, "rain": self.eng.rain, "presets": list(PRESETS), "seed": self.comp.seed,
+                "mood": self.comp.mood, "moods": list(MOODS)}
 
-    def change(self, style=None, energy=None, drift=None, boost=None, rain=None, preset=None, next=None, **_):
-        from duskfm.compose import PRESETS
+    def change(self, style=None, energy=None, drift=None, boost=None, rain=None, preset=None, next=None, mood=None, **_):
+        """mood: a season's name, or "" for none; a new mood starts a new song in it at once."""
+        from duskfm.compose import MOODS, PRESETS
+        if mood is not None and (mood or None) != self.comp.mood and (mood in MOODS or mood == ""):
+            self.comp.mood = mood or None
+            self.comp.skip = True
         if preset in PRESETS:
             self.comp.style, self.comp.energy = PRESETS[preset]
             self.comp.skip = True

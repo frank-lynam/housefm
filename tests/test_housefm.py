@@ -154,6 +154,11 @@ check("a zone switched on, its volume set; every phone hears of it",
       st["zones"][1]["on"] and st["zones"][1]["volume"] == 35 and any(e["zones"][1]["on"] for e in events[-3:]))
 code, st = api("source", {"preset": "synthwave"})
 check("a preset moves the dials", abs(st["source"]["duskfm"]["style"] - 0.92) < 0.01)
+code, st = api("source", {"mood": "winter"})
+code, bad = api("source", {"mood": "monsoon"})
+check("a season is laid over the dials, named among the choices; an unknown one is ignored",
+      st["source"]["duskfm"]["mood"] == "winter" and "spring" in st["source"]["duskfm"]["moods"]
+      and bad["source"]["duskfm"]["mood"] == "winter")
 code, st = api("test", {"channel": 4})
 check("a chime on a channel, while it lasts", st["testing"] == 4)
 time.sleep(3.2)
@@ -161,7 +166,8 @@ check("the chime ends by itself (played at a real-time pace)", api("state")[1]["
 code, err = api("zone", {"id": "nope", "on": True})
 check("a bad request is refused with a reason", code == 400 and "no such zone" in err["error"], err)
 saved = json.load(open(os.environ["HOUSEFM_CONFIG"]))
-check("settings are kept for next time", saved["zones"][1]["volume"] == 35 and saved["playing"] is True)
+check("settings are kept for next time (the season too)", saved["zones"][1]["volume"] == 35 and saved["playing"] is True
+      and saved["source"]["mood"] == "winter")
 code, st = api("play", {"playing": False})
 check("pause", not st["playing"])
 srv.shutdown()

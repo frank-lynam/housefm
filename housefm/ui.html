@@ -68,6 +68,7 @@ input[type=range]::-moz-range-thumb{width:26px;height:26px;border-radius:50%;bac
 .chips::-webkit-scrollbar{display:none}
 .chip{appearance:none;border:1px solid var(--line);background:var(--card2);color:var(--ink);border-radius:99px;padding:9px 14px;font:700 14px/1 inherit;white-space:nowrap;cursor:pointer}
 .chip.on{background:var(--lilac);border-color:var(--lilac);color:#1d1430}
+#moods .chip{padding:9px 11px}
 .dial{display:grid;gap:2px;margin-top:12px}
 .dial .ends{display:flex;justify-content:space-between;font-size:12px;color:var(--dim);font-weight:700;letter-spacing:.04em}
 .dial .ends b{color:var(--ink)}
@@ -147,6 +148,7 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
     <div class="card" id="duskPanel">
       <button class="btn glow" id="useDusk" style="width:100%;margin-bottom:12px" hidden>Play duskfm instead</button>
       <div class="chips" id="presets"></div>
+      <div class="chips" id="moods" style="margin-top:8px" aria-label="Season"></div>
       <div class="dial"><div class="ends"><b>lo-fi</b><span>chillwave</span><b>synthwave</b></div>
         <input type="range" class="lilac" min="0" max="100" id="style" aria-label="Style"></div>
       <div class="dial"><div class="ends"><b>ambient</b><span>energy</span><b>driving</b></div>
@@ -299,6 +301,7 @@ function render(s) {
   setVal($("rain"), Math.round(src.rain * 100));
   $("drift").classList.toggle("on", !!src.drift);
   drawPresets(src);
+  drawMoods(src);
   drawZones(s);
   drawSetup(s);
 }
@@ -330,6 +333,14 @@ function drawPresets(src) {
     b.dataset.p = p; b.onclick = () => post("source", {preset: p, kind: "duskfm"}); box.append(b);
   }
   for (const b of box.children) { const at = PRESET_AT[b.dataset.p]; b.classList.toggle("on", !!at && Math.abs(at[0] - src.style) < .02 && Math.abs(at[1] - src.energy) < .02); }
+}
+function drawMoods(src) {                           // a season laid over the dials (or none)
+  const box = $("moods");
+  if (!box.children.length) for (const m of ["", ...(src.moods || [])]) {
+    const b = document.createElement("button"); b.className = "chip"; b.textContent = m || "none";
+    b.dataset.m = m; b.onclick = () => post("source", {mood: m, kind: "duskfm"}); box.append(b);
+  }
+  for (const b of box.children) b.classList.toggle("on", b.dataset.m === (src.mood || ""));
 }
 function drawZones(s) {
   const box = $("zones");
