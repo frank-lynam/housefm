@@ -208,9 +208,9 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self.send(200, resources.files("housefm").joinpath("ui.html").read_bytes(), "text/html; charset=utf-8")
         elif path == "/manifest.json":
-            self.json({"name": "housefm", "short_name": "housefm", "start_url": "/", "display": "standalone",
+            self.json({"name": "housefm", "short_name": "housefm", "start_url": ".", "display": "standalone",
                        "background_color": "#14111c", "theme_color": "#14111c",
-                       "icons": [{"src": "/icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
+                       "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
         elif path == "/icon.svg":
             self.send(200, ICON.encode(), "image/svg+xml")
         elif path == "/api/state":

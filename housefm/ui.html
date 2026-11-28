@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#14111c">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<link rel="manifest" href="/manifest.json">
-<link rel="icon" href="/icon.svg">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
 <title>housefm</title>
 <style>
 :root{
@@ -201,7 +201,7 @@ const $ = id => document.getElementById(id);
 let S = null, busy = new Set();          // busy: controls being dragged (don't fight the finger)
 
 async function post(what, body = {}) {
-  const r = await fetch("/api/" + what, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const r = await fetch("api/" + what, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
   const j = await r.json().catch(() => ({}));
   if (r.ok) render(j); else showError(j.error || "That didn't work");
 }
@@ -234,7 +234,7 @@ async function search() {
   const q = $("q").value.trim(), box = $("results"), seq = ++searchSeq;
   if (!q) { box.textContent = ""; return; }
   box.innerHTML = `<div class="hint">Searching…</div>`;
-  const r = await fetch(`/api/search?q=${encodeURIComponent(q)}&kind=${ytKind}`);
+  const r = await fetch(`api/search?q=${encodeURIComponent(q)}&kind=${ytKind}`);
   const j = await r.json().catch(() => ({}));
   if (seq !== searchSeq) return;                       // a newer search has started
   if (!r.ok) { box.innerHTML = `<div class="hint">${esc(j.error || "Search didn't work")}</div>`; return; }
@@ -392,12 +392,12 @@ function drawSetup(s) {
 
 // --- live: every change anywhere shows here at once
 function connect() {
-  const es = new EventSource("/api/events");
+  const es = new EventSource("api/events");
   es.onopen = () => $("dot").classList.add("on");
   es.onmessage = e => render(JSON.parse(e.data));
   es.onerror = () => { $("dot").classList.remove("on"); };
 }
-fetch("/api/state").then(r => r.json()).then(render).then(connect);
+fetch("api/state").then(r => r.json()).then(render).then(connect);
 })();
 </script>
 </body>
