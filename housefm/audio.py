@@ -39,49 +39,45 @@ class Source:
 
 
 class DuskSource(Source):
-    """duskfm: endless lo-fi to synthwave. Its dials, presets, mood, boost and rain are live settings."""
+    """duskfm: endless lo-fi to synthwave (its JavaScript engine, run under Node). Its dials, presets, mood, boost and
+    rain are live settings."""
     name = "duskfm"
 
     def __init__(self, style=0.0, energy=0.45, drift=False, boost=0.0, rain=0.0, seed=None, mood=None):
-        from duskfm.compose import MOODS, Composer
-        from duskfm.engine import Engine
-        self.comp = Composer(seed=seed, style=style, energy=energy, drift=drift, mood=mood if mood in MOODS else None)
-        self.eng = Engine(self.comp, rain=rain, boost=boost)
+        from duskfm import Station, info
+        self.info = info()
+        self.st = Station(seed=seed, style=style, energy=energy, drift=drift, boost=boost, rain=rain,
+                          mood=mood if mood in self.info["moods"] else None, format="f32")
 
     @property
     def label(self):
-        return self.eng.label or "tuning in…"
+        return self.st.label or "tuning in…"
 
     def block(self):
-        return self.eng.render_bar()
+        return np.frombuffer(self.st.bar(), "<f4").reshape(-1, 2).astype(float)
 
     def settings(self):
-        from duskfm.compose import MOODS, PRESETS
-        return {"style": round(self.comp.style, 2), "energy": round(self.comp.energy, 2), "drift": self.comp.drift,
-                "boost": self.eng.boost, "rain": self.eng.rain, "presets": list(PRESETS), "seed": self.comp.seed,
-                "mood": self.comp.mood, "moods": list(MOODS)}
+        st = self.st
+        return {"style": round(st.style, 2), "energy": round(st.energy, 2), "drift": st.drift, "boost": st.boost,
+                "rain": st.rain, "presets": list(self.info["presets"]), "seed": st.seed, "mood": st.mood,
+                "moods": list(self.info["moods"])}
 
     def change(self, style=None, energy=None, drift=None, boost=None, rain=None, preset=None, next=None, mood=None, **_):
         """mood: a season's name, or "" for none; a new mood starts a new song in it at once."""
-        from duskfm.compose import MOODS, PRESETS
-        if mood is not None and (mood or None) != self.comp.mood and (mood in MOODS or mood == ""):
-            self.comp.mood = mood or None
-            self.comp.skip = True
-        if preset in PRESETS:
-            self.comp.style, self.comp.energy = PRESETS[preset]
-            self.comp.skip = True
-        if style is not None:
-            self.comp.style = float(np.clip(float(style), 0, 1))
-        if energy is not None:
-            self.comp.energy = float(np.clip(float(energy), 0, 1))
+        kw = {}
+        if mood is not None and (mood or None) != self.st.mood and (mood in self.info["moods"] or mood == ""):
+            kw["mood"] = mood
+        if preset in self.info["presets"]:
+            kw["preset"] = preset
+        for k, v, hi in (("style", style, 1), ("energy", energy, 1), ("boost", boost, 18), ("rain", rain, 1)):
+            if v is not None:
+                kw[k] = float(np.clip(float(v), 0, hi))
         if drift is not None:
-            self.comp.drift = bool(drift)
-        if boost is not None:
-            self.eng.boost = float(np.clip(float(boost), 0, 18))
-        if rain is not None:
-            self.eng.rain = float(np.clip(float(rain), 0, 1))
+            kw["drift"] = bool(drift)
         if next:
-            self.comp.skip = True
+            kw["next"] = True
+        if kw:
+            self.st.set(**kw)
 
 
 class Tone(Source):

@@ -67,8 +67,7 @@ class House:
         with self.lock:
             src = self.sources["duskfm"].settings()
             self.cfg["source"].update({k: src[k] for k in ("style", "energy", "drift", "boost", "rain", "mood")})
-            if self.kind in self.sources:                # an audition isn't somewhere to come back to
-                self.cfg["source"]["kind"] = self.kind
+            self.cfg["source"]["kind"] = self.kind
             yt = self.sources["youtube"]
             self.cfg["youtube"] = {"queue": yt.queue[-200:], "index": yt.index - max(0, len(yt.queue) - 200), "radio": yt.radio}
             self.cfg["playing"] = self.mixer.playing
@@ -80,7 +79,7 @@ class House:
 
     @property
     def kind(self) -> str:
-        return next((k for k, v in self.sources.items() if v is self.mixer.source), "audition")
+        return next((k for k, v in self.sources.items() if v is self.mixer.source), "duskfm")
 
     def use(self, kind: str):
         if self.sources[kind] is not self.mixer.source:
@@ -155,14 +154,6 @@ class House:
                 yt.change(op=op, index=body.get("index"), radio=body.get("radio"))
             if m.source is yt and op in ("play", "next", "jump", "remove"):
                 m.flush()
-        elif what == "audition":                        # every instrument alone, named on the phone as it plays
-            from .audition import Audition
-            if body.get("stop"):
-                self.use(self.cfg["source"].get("kind", "duskfm") if self.cfg["source"].get("kind") in self.sources else "duskfm")
-            else:
-                old = os.path.expanduser("~/.local/share/housefm/old_synth.py")   # saved before a round of changes
-                m.set_source(Audition(which=body.get("which"), old=old if os.path.exists(old) else None))
-                m.playing = True
         elif what == "test":
             ch = int(body["channel"])
             if not 0 <= ch < int(c["channels"]):
