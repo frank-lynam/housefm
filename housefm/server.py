@@ -29,7 +29,7 @@ DEFAULTS = {
         {"id": "inside", "name": "Inside", "channels": [0, 1], "on": True, "volume": 60},
         {"id": "outside", "name": "Outside", "channels": [4, 5], "on": False, "volume": 60},
     ],
-    "source": {"kind": "duskfm", "style": 0.0, "energy": 0.45, "drift": False, "boost": 0.0, "rain": 0.0, "mood": None, "sheen": 0.0},
+    "source": {"kind": "duskfm", "style": 0.0, "energy": 0.45, "drift": False, "boost": 0.0, "rain": 0.0, "mood": None, "sheen": 0.5},
     "youtube": {"queue": [], "index": -1, "radio": True},
 }
 
