@@ -43,10 +43,10 @@ class DuskSource(Source):
     rain are live settings."""
     name = "duskfm"
 
-    def __init__(self, style=0.0, energy=0.45, drift=False, boost=0.0, rain=0.0, seed=None, mood=None):
+    def __init__(self, style=0.0, energy=0.45, drift=False, boost=0.0, rain=0.0, seed=None, mood=None, sheen=0.0):
         from duskfm import Station, info
         self.info = info()
-        self.st = Station(seed=seed, style=style, energy=energy, drift=drift, boost=boost, rain=rain,
+        self.st = Station(seed=seed, style=style, energy=energy, drift=drift, boost=boost, rain=rain, sheen=sheen,
                           mood=mood if mood in self.info["moods"] else None, format="f32")
 
     @property
@@ -58,18 +58,18 @@ class DuskSource(Source):
 
     def settings(self):
         st = self.st
-        return {"style": round(st.style, 2), "energy": round(st.energy, 2), "drift": st.drift, "boost": st.boost,
+        return {"style": round(st.style, 2), "energy": round(st.energy, 2), "sheen": round(st.sheen, 2), "drift": st.drift, "boost": st.boost,
                 "rain": st.rain, "presets": list(self.info["presets"]), "seed": st.seed, "mood": st.mood,
                 "moods": list(self.info["moods"])}
 
-    def change(self, style=None, energy=None, drift=None, boost=None, rain=None, preset=None, next=None, mood=None, **_):
+    def change(self, style=None, energy=None, drift=None, boost=None, rain=None, preset=None, next=None, mood=None, sheen=None, **_):
         """mood: a season's name, or "" for none; a new mood starts a new song in it at once."""
         kw = {}
         if mood is not None and (mood or None) != self.st.mood and (mood in self.info["moods"] or mood == ""):
             kw["mood"] = mood
         if preset in self.info["presets"]:
             kw["preset"] = preset
-        for k, v, hi in (("style", style, 1), ("energy", energy, 1), ("boost", boost, 18), ("rain", rain, 1)):
+        for k, v, hi in (("style", style, 1), ("energy", energy, 1), ("sheen", sheen, 1), ("boost", boost, 18), ("rain", rain, 1)):
             if v is not None:
                 kw[k] = float(np.clip(float(v), 0, hi))
         if drift is not None:

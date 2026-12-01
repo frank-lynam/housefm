@@ -154,6 +154,8 @@ check("a zone switched on, its volume set; every phone hears of it",
       st["zones"][1]["on"] and st["zones"][1]["volume"] == 35 and any(e["zones"][1]["on"] for e in events[-3:]))
 code, st = api("source", {"preset": "synthwave"})
 check("a preset moves the dials", abs(st["source"]["duskfm"]["style"] - 0.92) < 0.01)
+code, st = api("source", {"sheen": 0.6})
+check("duskfm's sheen is a dial too", st["source"]["duskfm"]["sheen"] == 0.6)
 code, st = api("source", {"mood": "winter"})
 code, bad = api("source", {"mood": "monsoon"})
 check("a season is laid over the dials, named among the choices; an unknown one is ignored",
