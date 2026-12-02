@@ -155,6 +155,8 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
         <input type="range" class="lilac" min="0" max="100" id="energy" aria-label="Energy"></div>
       <div class="dial"><div class="ends"><b>dusty</b><span>sheen</span><b>polished</b></div>
         <input type="range" class="lilac" min="0" max="100" step="5" id="sheen" aria-label="Sheen"></div>
+      <div class="dial"><div class="ends"><b>none</b><span>breath</span><b>expressive</b></div>
+        <input type="range" class="lilac" min="0" max="100" step="5" id="breath" aria-label="Breath"></div>
       <div class="row"><span>Drift<small>let the music wander on its own</small></span><button class="switch" id="drift" aria-label="Drift"></button></div>
       <div class="dial" style="margin-top:16px"><div class="ends"><b>Boost</b><span id="boostOut"></span></div>
         <input type="range" min="0" max="18" step="1" id="boost" aria-label="Boost"></div>
@@ -264,6 +266,7 @@ slider($("master"), v => post("master", {volume: v}), v => $("masterOut").value 
 slider($("style"), v => post("source", {style: v / 100}));
 slider($("energy"), v => post("source", {energy: v / 100}));
 slider($("sheen"), v => post("source", {sheen: v / 100}));
+slider($("breath"), v => post("source", {breath: v / 100}));
 slider($("boost"), v => post("source", {boost: v}), v => $("boostOut").textContent = v > 0 ? `+${v} dB` : "off");
 slider($("rain"), v => post("source", {rain: v / 100}));
 $("drift").onclick = () => post("source", {drift: !S.source.duskfm.drift});
@@ -301,6 +304,7 @@ function render(s) {
   setVal($("style"), Math.round(src.style * 100));
   setVal($("energy"), Math.round(src.energy * 100));
   setVal($("sheen"), Math.round((src.sheen || 0) * 100));
+  setVal($("breath"), Math.round((src.breath ?? 0.35) * 100));
   setVal($("boost"), src.boost);
   setVal($("rain"), Math.round(src.rain * 100));
   $("drift").classList.toggle("on", !!src.drift);
