@@ -29,7 +29,7 @@ DEFAULTS = {
         {"id": "inside", "name": "Inside", "channels": [0, 1], "on": True, "volume": 60},
         {"id": "outside", "name": "Outside", "channels": [4, 5], "on": False, "volume": 60},
     ],
-    "source": {"kind": "duskfm", "style": 0.0, "energy": 0.45, "drift": False, "boost": 0.0, "rain": 0.0, "mood": None, "sheen": 0.5, "breath": 0.35, "band": 0.5},
+    "source": {"kind": "duskfm", "style": 0.0, "energy": 0.45, "drift": False, "boost": 0.0, "rain": 0.0, "mood": None, "sheen": 0.5, "breath": 0.0},
     "youtube": {"queue": [], "index": -1, "radio": True},
 }
 
@@ -49,7 +49,7 @@ class House:
         self.mixer = Mixer(self.cfg, on_change=self.bump)
         s, y = self.cfg["source"], self.cfg["youtube"]
         self.sources = {"duskfm": DuskSource(style=s["style"], energy=s["energy"], drift=s["drift"], boost=s["boost"],
-                                             rain=s["rain"], mood=s.get("mood"), sheen=s.get("sheen", 0.0), breath=s.get("breath", 0.35), band=s.get("band", 0.5)),
+                                             rain=s["rain"], mood=s.get("mood"), sheen=s.get("sheen", 0.0), breath=s.get("breath", 0.0)),
                         "youtube": YouTubeSource()}
         yt = self.sources["youtube"]
         yt.queue, yt.index, yt.radio = list(y.get("queue") or []), int(y.get("index", -1)), bool(y.get("radio", True))
@@ -66,7 +66,7 @@ class House:
     def save(self):
         with self.lock:
             src = self.sources["duskfm"].settings()
-            self.cfg["source"].update({k: src[k] for k in ("style", "energy", "drift", "boost", "rain", "mood", "sheen", "breath", "band")})
+            self.cfg["source"].update({k: src[k] for k in ("style", "energy", "drift", "boost", "rain", "mood", "sheen", "breath")})
             self.cfg["source"]["kind"] = self.kind
             yt = self.sources["youtube"]
             self.cfg["youtube"] = {"queue": yt.queue[-200:], "index": yt.index - max(0, len(yt.queue) - 200), "radio": yt.radio}
@@ -137,7 +137,7 @@ class House:
             if body.get("kind") in self.sources:
                 self.use(body["kind"])
             dusk = self.sources["duskfm"]
-            dusk.change(**{k: v for k, v in body.items() if k in ("style", "energy", "drift", "boost", "rain", "preset", "next", "mood", "sheen", "breath", "band")})
+            dusk.change(**{k: v for k, v in body.items() if k in ("style", "energy", "drift", "boost", "rain", "preset", "next", "mood", "sheen", "breath")})
             if (body.get("preset") or body.get("next") or "mood" in body) and m.source is dusk:
                 m.flush()                                    # a new section now, not after what's already queued
         elif what == "youtube":
