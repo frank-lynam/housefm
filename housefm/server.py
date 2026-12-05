@@ -137,8 +137,8 @@ class House:
             if body.get("kind") in self.sources:
                 self.use(body["kind"])
             dusk = self.sources["duskfm"]
-            dusk.change(**{k: v for k, v in body.items() if k in ("style", "energy", "drift", "boost", "rain", "preset", "next", "mood", "sheen", "breath")})
-            if (body.get("preset") or body.get("next") or "mood" in body) and m.source is dusk:
+            dusk.change(**{k: v for k, v in body.items() if k in ("style", "energy", "drift", "boost", "rain", "preset", "next", "lift", "mood", "sheen", "breath")})
+            if (body.get("preset") or body.get("next") or body.get("lift") or "mood" in body) and m.source is dusk:
                 m.flush()                                    # a new section now, not after what's already queued
         elif what == "youtube":
             yt, op = self.sources["youtube"], body.get("op")

@@ -62,7 +62,7 @@ class DuskSource(Source):
                 "rain": st.rain, "presets": list(self.info["presets"]), "seed": st.seed, "mood": st.mood,
                 "moods": list(self.info["moods"])}
 
-    def change(self, style=None, energy=None, drift=None, boost=None, rain=None, preset=None, next=None, mood=None, sheen=None, breath=None, **_):
+    def change(self, style=None, energy=None, drift=None, boost=None, rain=None, preset=None, next=None, lift=None, mood=None, sheen=None, breath=None, **_):
         """mood: a season's name, or "" for none; a new mood starts a new song in it at once."""
         kw = {}
         if mood is not None and (mood or None) != self.st.mood and (mood in self.info["moods"] or mood == ""):
@@ -76,6 +76,8 @@ class DuskSource(Source):
             kw["drift"] = bool(drift)
         if next:
             kw["next"] = True
+        if lift:
+            kw["lift"] = True          # a build, then the lift drops
         if kw:
             self.st.set(**kw)
 

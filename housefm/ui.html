@@ -133,6 +133,7 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
     <div class="card now" id="now">
       <button class="play" id="play" aria-label="Play">▶</button>
       <div class="what"><img class="art" id="art" alt="" hidden><div><b id="title">duskfm</b><small id="label">paused</small></div></div>
+      <button class="icon" id="lift" aria-label="Lift: a build, then the drop">⇡</button>
       <button class="icon" id="next" aria-label="Next">⏭</button>
       <div class="progress" id="progress" hidden><i id="progFill"></i></div>
     </div>
@@ -227,6 +228,7 @@ function showError(msg) { const e = $("error"); e.textContent = msg || ""; e.hid
 // --- static wiring
 $("play").onclick = () => post("play", {playing: !S.playing});
 $("next").onclick = () => S.source.kind === "youtube" ? post("youtube", {op: "next"}) : post("source", {next: true});
+$("lift").onclick = () => post("source", {lift: true});
 let shown = null, ytKind = "songs", searchSeq = 0, posAt = 0;
 for (const b of $("kinds").children) b.onclick = () => { shown = b.dataset.k; render(S); };   // looking, not switching
 $("useDusk").onclick = () => post("source", {kind: "duskfm"});
@@ -290,6 +292,7 @@ function render(s) {
   $("art").hidden = !(t && t.thumb); if (t && t.thumb && $("art").src !== t.thumb) $("art").src = t.thumb;
   $("progress").hidden = !(t && t.duration); posAt = performance.now();
   $("next").setAttribute("aria-label", onYT ? "Next song" : "Next section");
+  $("lift").hidden = onYT;
   if (shown === null) shown = s.source.kind;
   for (const b of $("kinds").children) {
     b.classList.toggle("on", b.dataset.k === shown);
