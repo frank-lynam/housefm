@@ -6,8 +6,11 @@ Settings and zones are kept in ~/.config/housefm/config.json.
 from __future__ import annotations
 
 import copy
+import hashlib
+import hmac
 import json
 import os
+import secrets
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,10 +20,38 @@ from pathlib import Path
 from . import __version__
 from urllib.parse import parse_qs, urlparse
 
-from .audio import CHANNEL_NAMES, DuskSource, Mixer, Tone, alsa_cards
+from .audio import CHANNEL_NAMES, CHUNK, SR, DuskSource, Mixer, Tone, alsa_cards
+from .files import FileSource
 from .youtube import YouTubeSource
 
 CONFIG = Path(os.environ.get("HOUSEFM_CONFIG", Path.home() / ".config" / "housefm" / "config.json"))
+
+
+def password_file() -> Path:
+    return CONFIG.parent / "password"
+
+
+def password() -> str:
+    """The house's password: made once (long and random), kept beside the config, readable by its owner only.
+    Change it by editing (or deleting) the file and restarting: every phone signs in again."""
+    f = password_file()
+    try:
+        pw = f.read_text().strip()
+        if pw:
+            return pw
+    except OSError:
+        pass
+    f.parent.mkdir(parents=True, exist_ok=True)
+    pw = secrets.token_urlsafe(32)
+    fd = os.open(f, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(pw + "\n")
+    return pw
+
+
+def token_for(pw: str) -> str:
+    """What a signed-in phone keeps (never the password itself): new password, new token."""
+    return hmac.new(pw.encode(), b"housefm session", hashlib.sha256).hexdigest()
 
 DEFAULTS = {
     "backend": "alsa", "card": "CMI8738", "channels": 6, "device": "", "target": "",
@@ -30,8 +61,10 @@ DEFAULTS = {
         {"id": "outside", "name": "Outside", "channels": [4, 5], "on": False, "volume": 60},
     ],
     "source": {"kind": "duskfm", "style": 0.0, "energy": 0.45, "drift": False, "boost": 0.0, "rain": 0.0, "mood": None, "sheen": 0.5, "breath": 0.0},
-    "youtube": {"queue": [], "index": -1, "radio": True},
+    "youtube": {"queue": [], "index": -1, "radio": True, "repeat": "off", "loop_from": 0},
+    "files": {"root": "/mount/files", "queue": [], "index": -1, "repeat": "off", "loop_from": 0},
 }
+QUEUES = ("youtube", "files")                       # the sources that are a queue of tracks
 
 
 class House:
@@ -50,9 +83,13 @@ class House:
         s, y = self.cfg["source"], self.cfg["youtube"]
         self.sources = {"duskfm": DuskSource(style=s["style"], energy=s["energy"], drift=s["drift"], boost=s["boost"],
                                              rain=s["rain"], mood=s.get("mood"), sheen=s.get("sheen", 0.0), breath=s.get("breath", 0.0)),
-                        "youtube": YouTubeSource()}
-        yt = self.sources["youtube"]
-        yt.queue, yt.index, yt.radio = list(y.get("queue") or []), int(y.get("index", -1)), bool(y.get("radio", True))
+                        "youtube": YouTubeSource(),
+                        "files": FileSource(self.cfg["files"].get("root") or "/mount/files")}
+        for k in QUEUES:
+            q, c = self.sources[k], {**DEFAULTS[k], **self.cfg.get(k, {})}
+            q.queue, q.index = list(c.get("queue") or []), int(c.get("index", -1))
+            q.radio = bool(c.get("radio", False)) if k == "youtube" else False
+            q.repeat, q.loop_from = c.get("repeat", "off"), int(c.get("loop_from", 0))
         self.mixer.set_source(self.sources.get(s.get("kind"), self.sources["duskfm"]))
         self.mixer.playing = self.cfg["playing"]
         self.mixer.start()
@@ -68,8 +105,11 @@ class House:
             src = self.sources["duskfm"].settings()
             self.cfg["source"].update({k: src[k] for k in ("style", "energy", "drift", "boost", "rain", "mood", "sheen", "breath")})
             self.cfg["source"]["kind"] = self.kind
-            yt = self.sources["youtube"]
-            self.cfg["youtube"] = {"queue": yt.queue[-200:], "index": yt.index - max(0, len(yt.queue) - 200), "radio": yt.radio}
+            for k in QUEUES:
+                q, keep = self.sources[k], 200 if k == "youtube" else 1000
+                cut = max(0, len(q.queue) - keep)
+                self.cfg[k] = {**self.cfg.get(k, {}), "queue": q.queue[-keep:], "index": q.index - cut, "radio": q.radio,
+                               "repeat": q.repeat, "loop_from": max(0, q.loop_from - cut)}
             self.cfg["playing"] = self.mixer.playing
             CONFIG.parent.mkdir(parents=True, exist_ok=True)
             tmp = CONFIG.with_suffix(".tmp")
@@ -90,7 +130,7 @@ class House:
         last = None
         while True:
             time.sleep(1)
-            now = (self.mixer.label, self.mixer.error, self.sources["youtube"].error, self.sources["youtube"].index)
+            now = (self.mixer.label, self.mixer.error, *((q.error, q.index) for q in (self.sources[k] for k in QUEUES)))
             if now != last:
                 last = now
                 self.bump()
@@ -99,10 +139,10 @@ class House:
         c = self.cfg
         return {"version": self.version, "app": __version__, "playing": self.mixer.playing,
                 "nowPlaying": self.mixer.label if self.mixer.playing else "",
-                "error": self.mixer.error or (self.sources["youtube"].error if self.kind == "youtube" else None),
+                "error": self.mixer.error or (self.sources[self.kind].error if self.kind in QUEUES else None),
                 "master": c["master"], "zones": c["zones"],
                 "source": {"kind": self.kind, "duskfm": self.sources["duskfm"].settings(),
-                           "youtube": self.sources["youtube"].settings()},
+                           "youtube": self.sources["youtube"].settings(), "files": self.sources["files"].settings()},
                 "output": {k: c[k] for k in ("backend", "card", "channels", "device", "target")},
                 "channelNames": CHANNEL_NAMES.get(int(c["channels"]), [f"channel {i + 1}" for i in range(int(c["channels"]))]),
                 "cards": alsa_cards(), "testing": self.mixer.test[0] if self.mixer.test else None}
@@ -111,9 +151,15 @@ class House:
     def act(self, what: str, body: dict) -> dict:
         m, c = self.mixer, self.cfg
         if what == "play":
-            m.playing = bool(body.get("playing", not m.playing))
+            was, m.playing = m.playing, bool(body.get("playing", not m.playing))
+            q = m.source if self.kind in QUEUES else None
             if not m.playing:
+                buffered = m.q.qsize() * CHUNK / SR               # heard by nobody: resume from before it
                 m.flush()
+                if q and was:
+                    q.pause(buffered)
+            elif q:
+                q.resume()
         elif what == "master":
             c["master"] = int(max(0, min(100, int(body["volume"]))))
         elif what == "zone":
@@ -140,19 +186,23 @@ class House:
             dusk.change(**{k: v for k, v in body.items() if k in ("style", "energy", "drift", "boost", "rain", "preset", "next", "lift", "mood", "sheen", "breath")})
             if (body.get("preset") or body.get("next") or body.get("lift") or "mood" in body) and m.source is dusk:
                 m.flush()                                    # a new section now, not after what's already queued
-        elif what == "youtube":
-            yt, op = self.sources["youtube"], body.get("op")
+        elif what in QUEUES:                                 # youtube: {kind, id}; files: {kind: file|folder, path}
+            yt, op = self.sources[what], body.get("op")
             if op in ("play", "add"):
-                items = self.sources["youtube"].music.tracks(body["kind"], body["id"])
+                items = yt.music.tracks(body["kind"], body["id"] if what == "youtube" else body.get("path", ""))
                 if not items:
                     raise ValueError("nothing playable there")
                 yt.change(op=op, items=items)
                 if op == "play" or not m.playing:
-                    self.use("youtube")
+                    self.use(what)
                     m.playing = True
             else:
-                yt.change(op=op, index=body.get("index"), radio=body.get("radio"))
-            if m.source is yt and op in ("play", "next", "jump", "remove"):
+                yt.change(op=op, index=body.get("index"), radio=body.get("radio") if what == "youtube" else None,
+                          repeat=body.get("repeat"))
+                if op == "jump" and m.source is not yt:     # tapping a song in the queue plays it
+                    self.use(what)
+                    m.playing = True
+            if m.source is yt and op in ("play", "next", "prev", "jump", "remove"):
                 m.flush()
         elif what == "test":
             ch = int(body["channel"])
@@ -174,6 +224,8 @@ class House:
 
 class Handler(BaseHTTPRequestHandler):
     house: House = None
+    secret = token = ""
+    fail_lock = threading.Lock()
     server_version = f"housefm/{__version__}"
 
     def log_message(self, fmt, *args):                       # quiet: one line per change, not per poll
@@ -194,8 +246,27 @@ class Handler(BaseHTTPRequestHandler):
     def json(self, obj, code=200):
         self.send(code, json.dumps(obj).encode(), "application/json")
 
+    def authorized(self) -> bool:
+        """Every API call carries the token as Authorization: Bearer (it travels through the portal's /house/ too)."""
+        got = self.headers.get("Authorization", "")
+        return got.startswith("Bearer ") and hmac.compare_digest(got[7:].strip().encode(), Handler.token.encode())
+
+    def login(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        try:
+            pw = str(json.loads(self.rfile.read(min(n, 4096)) or b"{}").get("password", ""))
+        except ValueError:
+            pw = ""
+        if hmac.compare_digest(pw.strip().encode(), Handler.secret.encode()):
+            return self.json({"token": Handler.token})
+        with Handler.fail_lock:                             # guessing is slow: each wrong try waits its turn, 2 s
+            time.sleep(2)
+        self.json({"error": "that's not the password"}, 403)
+
     def do_GET(self):
         path = self.path.split("?", 1)[0]
+        if path.startswith("/api/") and not self.authorized():
+            return self.json({"error": "sign in first", "login": True}, 401)
         if path in ("/", "/index.html"):
             self.send(200, resources.files("housefm").joinpath("ui.html").read_bytes(), "text/html; charset=utf-8")
         elif path == "/manifest.json":
@@ -208,6 +279,12 @@ class Handler(BaseHTTPRequestHandler):
             self.json(self.house.state())
         elif path == "/api/events":
             self.events()
+        elif path == "/api/files":
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                self.json(self.house.sources["files"].music.browse((q.get("path") or [""])[0]))
+            except ValueError as e:
+                self.json({"error": str(e)}, 400)
         elif path == "/api/search":
             q = parse_qs(urlparse(self.path).query)
             try:
@@ -222,6 +299,10 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?", 1)[0]
         if not path.startswith("/api/"):
             return self.json({"error": "not found"}, 404)
+        if path == "/api/login":
+            return self.login()
+        if not self.authorized():
+            return self.json({"error": "sign in first", "login": True}, 401)
         try:
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(n) or b"{}") if n else {}
@@ -258,6 +339,8 @@ ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width
 
 def serve(host: str = "0.0.0.0", port: int = 8050) -> ThreadingHTTPServer:
     Handler.house = House()
+    Handler.secret = password()
+    Handler.token = token_for(Handler.secret)
     srv = ThreadingHTTPServer((host, port), Handler)
     srv.daemon_threads = True
     return srv

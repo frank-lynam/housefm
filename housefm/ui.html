@@ -32,7 +32,7 @@ header h1 span{color:var(--glow)}
 .sec{margin:20px 2px 8px;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;color:var(--dim)}
 .error{background:rgba(255,111,134,.12);border:1px solid rgba(255,111,134,.4);color:#ffd3da;border-radius:14px;padding:10px 12px;margin:0 0 12px;font-size:14px}
 /* now playing */
-.now{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;
+.now{display:grid;grid-template-columns:auto 1fr auto auto;gap:14px;align-items:center;
   background:radial-gradient(120% 140% at 0% 0%, #3a2440 0%, var(--card) 60%)}
 .play{appearance:none;border:0;width:72px;height:72px;border-radius:50%;background:var(--glow);color:#2b1408;font-size:28px;cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 24px rgba(255,154,107,.25)}
 .play:active{transform:scale(.96)}
@@ -99,7 +99,7 @@ select,input[type=text]{width:100%;font:600 16px/1.2 inherit;color:var(--ink);ba
 .progress{grid-column:1/-1;height:4px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:-2px}
 .progress i{display:block;height:100%;width:0;background:var(--glow)}
 /* the music: which source */
-.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--card);border-radius:14px;padding:4px;margin:0 0 12px}
+.seg{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;background:var(--card);border-radius:14px;padding:4px;margin:0 0 12px}
 .seg button{appearance:none;border:0;background:transparent;color:var(--dim);font:800 15px/1 inherit;padding:12px 8px;border-radius:11px;cursor:pointer}
 .seg button.on{background:var(--card2);color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--lilac)}
 input[type=search]{width:100%;font:600 17px/1.2 inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:13px 14px;-webkit-appearance:none}
@@ -117,6 +117,11 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
 .it.cur .t b{color:var(--glow)}
 .it.past{opacity:.45}
 .hint{color:var(--dim);font-size:14px;padding:10px 4px}
+.qtools{display:flex;gap:8px;margin:4px 0 6px}
+.crumb{display:flex;align-items:center;gap:10px;margin-bottom:6px}
+.crumb b{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.it .ph{display:grid;place-items:center;font-size:20px}
+.it .loop{color:var(--lilac);font-weight:800;margin-right:4px}
 </style>
 </head>
 <body>
@@ -129,11 +134,20 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
 
   <div class="error" id="error" hidden></div>
 
+  <form class="card" id="login" hidden>
+    <b style="font-size:18px">Sign in</b>
+    <p class="soon" style="margin:6px 0 12px">The house's password, once on this phone. (It's in <code>~/.config/housefm/password</code>.)</p>
+    <input type="password" id="pw" autocomplete="current-password" placeholder="password" style="width:100%;font:600 16px/1.2 inherit;color:var(--ink);background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:11px 12px">
+    <button class="btn glow" style="width:100%;margin-top:12px">Sign in</button>
+    <p class="soon" id="loginMsg" style="margin:10px 0 0"></p>
+  </form>
+
   <section id="home">
     <div class="card now" id="now">
       <button class="play" id="play" aria-label="Play">▶</button>
       <div class="what"><img class="art" id="art" alt="" hidden><div><b id="title">duskfm</b><small id="label">paused</small></div></div>
       <button class="icon" id="lift" aria-label="Lift: a build, then the drop">⇡</button>
+      <button class="icon" id="prev" aria-label="Previous song" hidden>⏮</button>
       <button class="icon" id="next" aria-label="Next">⏭</button>
       <div class="progress" id="progress" hidden><i id="progFill"></i></div>
     </div>
@@ -145,7 +159,7 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
     </div>
 
     <div class="sec">The music</div>
-    <div class="seg" id="kinds"><button data-k="duskfm">duskfm</button><button data-k="youtube">YouTube Music</button></div>
+    <div class="seg" id="kinds"><button data-k="duskfm">duskfm</button><button data-k="youtube">YouTube</button><button data-k="files">Files</button></div>
     <div class="card" id="duskPanel">
       <button class="btn glow" id="useDusk" style="width:100%;margin-bottom:12px" hidden>Play duskfm instead</button>
       <div class="chips" id="presets"></div>
@@ -173,10 +187,22 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
       <div class="sec">Up next</div>
       <div class="card">
         <div class="row" style="margin:0 0 6px"><span>Radio<small>when the queue ends, keep going with similar songs</small></span><button class="switch" id="radio" aria-label="Radio"></button></div>
+        <div class="qtools"><button class="chip" data-repeat="youtube">Repeat: off</button><button class="chip" data-clear="youtube">Clear up next</button></div>
         <div class="list" id="queue"></div>
       </div>
     </div>
-    <p class="soon">Your music folder is next.</p>
+    <div id="filesPanel" hidden>
+      <div class="card">
+        <div class="crumb"><button class="icon" id="fUp" aria-label="Up a folder">↑</button><b id="fWhere">Music folder</b>
+          <button class="btn glow" id="fPlayAll">▶ Play all</button></div>
+        <div class="list" id="fList"></div>
+      </div>
+      <div class="sec">Up next</div>
+      <div class="card">
+        <div class="qtools"><button class="chip" data-repeat="files">Repeat: off</button><button class="chip" data-clear="files">Clear up next</button></div>
+        <div class="list" id="fQueue"></div>
+      </div>
+    </div>
   </section>
 
   <section id="setup" class="setup" hidden>
@@ -207,10 +233,32 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
 const $ = id => document.getElementById(id);
 let S = null, busy = new Set();          // busy: controls being dragged (don't fight the finger)
 
-async function post(what, body = {}) {
-  const r = await fetch("api/" + what, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+// --- signing in: the password once, then a token kept on this phone and sent with every call
+let token = localStorage.getItem("housefm-token") || "";
+function api(path, opts = {}) {
+  return fetch("api/" + path, {...opts, headers: {...(opts.headers || {}), Authorization: "Bearer " + token}}).then(r => {
+    if (r.status === 401) signIn();
+    return r;
+  });
+}
+function signIn(msg = "") {
+  $("login").hidden = false; $("home").hidden = true; $("setup").hidden = true; $("loginMsg").textContent = msg;
+  setTimeout(() => $("pw").focus(), 50);
+}
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  $("loginMsg").textContent = "Checking…";
+  const r = await fetch("api/login", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({password: $("pw").value})});
   const j = await r.json().catch(() => ({}));
-  if (r.ok) render(j); else showError(j.error || "That didn't work");
+  if (!r.ok) { $("loginMsg").textContent = j.error || "That didn't work"; return; }
+  token = j.token; localStorage.setItem("housefm-token", token); $("pw").value = "";
+  $("login").hidden = true; $("home").hidden = false; start();
+};
+
+async function post(what, body = {}) {
+  const r = await api(what, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) render(j); else if (r.status !== 401) showError(j.error || "That didn't work");
 }
 function throttle(fn, ms) { let t = 0, last; return v => { last = v; if (!t) t = setTimeout(() => { t = 0; fn(last); }, ms); }; }
 function slider(el, send, toText) {
@@ -227,10 +275,39 @@ function showError(msg) { const e = $("error"); e.textContent = msg || ""; e.hid
 
 // --- static wiring
 $("play").onclick = () => post("play", {playing: !S.playing});
-$("next").onclick = () => S.source.kind === "youtube" ? post("youtube", {op: "next"}) : post("source", {next: true});
+$("next").onclick = () => QUEUES.includes(S.source.kind) ? post(S.source.kind, {op: "next"}) : post("source", {next: true});
 $("lift").onclick = () => post("source", {lift: true});
+const QUEUES = ["youtube", "files"], onQueue = () => QUEUES.includes(S.source.kind);
+$("prev").onclick = () => post(S.source.kind, {op: "prev"});
+const REPEAT = {off: "all", all: "one", one: "off"}, REPEAT_TEXT = {off: "Repeat: off", all: "🔁 Repeat: all", one: "🔂 Repeat: this song"};
+for (const b of document.querySelectorAll("[data-repeat]")) b.onclick = () => post(b.dataset.repeat, {op: "repeat", repeat: REPEAT[S.source[b.dataset.repeat].repeat || "off"]});
+for (const b of document.querySelectorAll("[data-clear]")) b.onclick = () => post(b.dataset.clear, {op: "clear"});
+// --- the music folder: browse it, play a folder or a file as the queue (videos play their sound)
+let fHere = null;
+async function browse(path) {
+  const box = $("fList");
+  box.innerHTML = `<div class="hint">Opening…</div>`;
+  const r = await api(`files?path=${encodeURIComponent(path)}`), j = await r.json().catch(() => ({}));
+  if (!r.ok) { box.innerHTML = `<div class="hint">${esc(j.error || "Couldn't open that folder")}</div>`; return; }
+  fHere = j; box.textContent = "";
+  $("fWhere").textContent = j.path ? "/" + j.path : "Music folder"; $("fUp").disabled = j.up === null;
+  $("fPlayAll").hidden = !j.files.length && !j.dirs.length;
+  for (const d of j.dirs) {
+    const row = item("", d.name, "folder", "▶", () => { row.style.opacity = .5; post("files", {op: "play", kind: "folder", path: d.path}).then(() => row.style.opacity = ""); });
+    row.querySelector(".ph").textContent = "📁"; row.onclick = () => browse(d.path); box.append(row);
+  }
+  for (const f of j.files) {
+    const row = item("", f.name.replace(/\.[^.]+$/, ""), f.video ? "video: its sound" : "", "+", () => { row.querySelector(".x").textContent = "✓"; post("files", {op: "add", kind: "file", path: f.path}); });
+    row.querySelector(".ph").textContent = f.video ? "🎬" : "🎵";
+    row.onclick = () => { row.style.opacity = .5; post("files", {op: "play", kind: "file", path: f.path}).then(() => row.style.opacity = ""); };
+    box.append(row);
+  }
+  if (!j.dirs.length && !j.files.length) box.innerHTML = `<div class="hint">Nothing playable in here.</div>`;
+}
+$("fUp").onclick = () => fHere && fHere.up !== null && browse(fHere.up);
+$("fPlayAll").onclick = () => fHere && post("files", {op: "play", kind: "folder", path: fHere.path});
 let shown = null, ytKind = "songs", searchSeq = 0, posAt = 0;
-for (const b of $("kinds").children) b.onclick = () => { shown = b.dataset.k; render(S); };   // looking, not switching
+for (const b of $("kinds").children) b.onclick = () => { shown = b.dataset.k; if (shown === "files" && !fHere) browse(""); render(S); };   // looking, not switching
 $("useDusk").onclick = () => post("source", {kind: "duskfm"});
 for (const b of $("ytKinds").children) b.onclick = () => {
   ytKind = b.dataset.k; for (const x of $("ytKinds").children) x.classList.toggle("on", x === b);
@@ -242,7 +319,7 @@ async function search() {
   const q = $("q").value.trim(), box = $("results"), seq = ++searchSeq;
   if (!q) { box.textContent = ""; return; }
   box.innerHTML = `<div class="hint">Searching…</div>`;
-  const r = await fetch(`api/search?q=${encodeURIComponent(q)}&kind=${ytKind}`);
+  const r = await api(`search?q=${encodeURIComponent(q)}&kind=${ytKind}`);
   const j = await r.json().catch(() => ({}));
   if (seq !== searchSeq) return;                       // a newer search has started
   if (!r.ok) { box.innerHTML = `<div class="hint">${esc(j.error || "Search didn't work")}</div>`; return; }
@@ -285,23 +362,26 @@ function render(s) {
   $("play").textContent = s.playing ? "❚❚" : "▶";
   $("play").setAttribute("aria-label", s.playing ? "Pause" : "Play");
   $("now").classList.toggle("paused", !s.playing);
-  const yt = s.source.youtube, onYT = s.source.kind === "youtube", t = onYT ? yt.track : null;
-  $("title").textContent = t ? t.title : onYT ? "YouTube Music" : "duskfm";
-  const sub = t ? t.artist : onYT ? "search for something to play" : s.nowPlaying;
+  const yt = s.source.youtube, onYT = ["youtube", "files"].includes(s.source.kind), Q = onYT ? s.source[s.source.kind] : null, t = Q ? Q.track : null;
+  $("title").textContent = t ? t.title : onYT ? (s.source.kind === "files" ? "Music folder" : "YouTube Music") : "duskfm";
+  const sub = t ? t.artist : onYT ? (Q.queue.length ? "the end of the queue: ▶ plays it again" : s.source.kind === "files" ? "pick a folder or a file" : "search for something to play") : s.nowPlaying;
   $("label").innerHTML = s.playing && (t || !onYT) ? `<span class="eq"><i></i><i></i><i></i></span>${esc(sub || "tuning in…")}` : (t ? esc(t.artist) + " · paused" : onYT ? esc(sub) : "paused");
   $("art").hidden = !(t && t.thumb); if (t && t.thumb && $("art").src !== t.thumb) $("art").src = t.thumb;
   $("progress").hidden = !(t && t.duration); posAt = performance.now();
   $("next").setAttribute("aria-label", onYT ? "Next song" : "Next section");
-  $("lift").hidden = onYT;
+  $("lift").hidden = onYT; $("prev").hidden = !onYT;
+  for (const b of document.querySelectorAll("[data-repeat]")) { const r = s.source[b.dataset.repeat].repeat || "off"; b.textContent = REPEAT_TEXT[r]; b.classList.toggle("on", r !== "off"); }
+  for (const b of document.querySelectorAll("[data-clear]")) b.disabled = s.source[b.dataset.clear].queue.length <= 1;
   if (shown === null) shown = s.source.kind;
   for (const b of $("kinds").children) {
     b.classList.toggle("on", b.dataset.k === shown);
-    b.textContent = (b.dataset.k === "youtube" ? "YouTube Music" : "duskfm") + (b.dataset.k === s.source.kind ? " ♪" : "");
+    b.textContent = ({youtube: "YouTube", files: "Files"}[b.dataset.k] || "duskfm") + (b.dataset.k === s.source.kind ? " ♪" : "");
   }
   $("useDusk").hidden = s.source.kind === "duskfm";
-  $("duskPanel").hidden = shown !== "duskfm"; $("ytPanel").hidden = shown !== "youtube";
+  $("duskPanel").hidden = shown !== "duskfm"; $("ytPanel").hidden = shown !== "youtube"; $("filesPanel").hidden = shown !== "files";
+  if (shown === "files" && !fHere) browse("");
   $("radio").classList.toggle("on", !!yt.radio);
-  drawQueue(yt);
+  drawQueue(yt, $("queue"), "youtube"); drawQueue(s.source.files, $("fQueue"), "files");
   setVal($("master"), s.master);
   const src = s.source.duskfm;
   setVal($("style"), Math.round(src.style * 100));
@@ -318,23 +398,26 @@ function render(s) {
 }
 const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const PRESET_AT = {lofi: [0, .45], chillhop: [.12, .65], chillwave: [.5, .45], synthwave: [.92, .6], nightdrive: [1, .85], ambient: [.45, 0]};
-function drawQueue(yt) {
-  const box = $("queue"), sig = JSON.stringify([yt.queue.map(q => q.videoId), yt.index]);
+function drawQueue(yt, box, kind) {
+  const sig = JSON.stringify([yt.queue.map(q => q.videoId), yt.index, yt.repeat, yt.loopFrom]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig; box.textContent = "";
-  if (!yt.queue.length) { box.innerHTML = `<div class="hint">Nothing queued: search above, tap a song to play it, + to queue it.</div>`; return; }
+  if (!yt.queue.length) { box.innerHTML = kind === "files" ? `<div class="hint">Nothing queued: tap a file to play it, ▶ to play a whole folder, + to queue a file.</div>`
+                                                           : `<div class="hint">Nothing queued: search above, tap a song to play it, + to queue it.</div>`; return; }
   const from = Math.max(0, yt.index - 2);
   yt.queue.slice(from, from + 40).forEach((q, k) => {
     const i = from + k, row = item(q.thumb, q.title, [q.artist, q.duration ? mmss(q.duration) : ""].filter(Boolean).join(" · "), "×",
-                                   () => post("youtube", {op: "remove", index: i}));
-    row.classList.toggle("cur", i === yt.index); row.classList.toggle("past", i < yt.index);
-    row.onclick = () => post("youtube", {op: "jump", index: i});
+                                   () => post(kind, {op: "remove", index: i}));
+    if (!q.thumb && kind === "files") row.querySelector(".ph").textContent = q.video ? "🎬" : "🎵";
+    row.classList.toggle("cur", i === yt.index); row.classList.toggle("past", i < yt.index && !(yt.repeat === "all" && i >= yt.loopFrom));
+    if (yt.repeat === "all" && i === yt.loopFrom) row.querySelector("b").insertAdjacentHTML("afterbegin", `<span class="loop">↻</span>`);
+    row.onclick = () => post(kind, {op: "jump", index: i});
     box.append(row);
   });
 }
 setInterval(() => {                                  // the progress bar moves between updates
-  if (!S || S.source.kind !== "youtube" || !S.source.youtube.track) return;
-  const t = S.source.youtube.track, pos = t.pos + (S.playing ? (performance.now() - posAt) / 1000 : 0);
+  if (!S || !QUEUES.includes(S.source.kind) || !S.source[S.source.kind].track) return;
+  const t = S.source[S.source.kind].track, pos = t.pos + (S.playing ? (performance.now() - posAt) / 1000 : 0);
   $("progFill").style.width = Math.min(100, 100 * pos / Math.max(1, t.duration)) + "%";
 }, 500);
 function drawPresets(src) {
@@ -413,13 +496,35 @@ function drawSetup(s) {
 }
 
 // --- live: every change anywhere shows here at once
-function connect() {
-  const es = new EventSource("api/events");
-  es.onopen = () => $("dot").classList.add("on");
-  es.onmessage = e => render(JSON.parse(e.data));
-  es.onerror = () => { $("dot").classList.remove("on"); };
+// (read as a stream with fetch: EventSource can't carry the token)
+let live = 0;
+async function connect() {
+  const me = ++live;
+  while (me === live) {
+    try {
+      const r = await api("events");
+      if (r.status === 401) return;
+      if (!r.ok || !r.body) throw new Error("no stream");
+      $("dot").classList.add("on");
+      const rd = r.body.getReader(), dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const {value, done} = await rd.read();
+        if (done || me !== live) break;
+        buf += dec.decode(value, {stream: true});
+        let i;
+        while ((i = buf.indexOf("\n\n")) >= 0) {
+          const msg = buf.slice(0, i); buf = buf.slice(i + 2);
+          if (msg.startsWith("data: ")) render(JSON.parse(msg.slice(6)));
+        }
+      }
+    } catch (e) { /* the network blinked: try again */ }
+    $("dot").classList.remove("on");
+    await new Promise(res => setTimeout(res, 2000));
+  }
 }
-fetch("api/state").then(r => r.json()).then(render).then(connect);
+function start() { api("state").then(r => r.ok ? r.json() : null).then(j => { if (j) { render(j); connect(); } }); }
+if (token) start(); else signIn();
 })();
 </script>
 </body>

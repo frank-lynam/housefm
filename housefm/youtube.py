@@ -139,6 +139,9 @@ class YouTubeSource(Source):
         self.queue: list[dict] = []
         self.index = -1                  # the track playing (or about to)
         self.radio = True
+        self.repeat = "off"              # "off", "one" (this song again) or "all" (loop from loop_from to the end)
+        self.loop_from = 0               # where "all" goes back to: the start of what was last played
+        self.resume_at = None            # (queue position, seconds): where a pause left off
         self.lock = threading.Lock()
         self.proc = None
         self.playing_id = None           # the queue position the decoder is on
@@ -160,19 +163,22 @@ class YouTubeSource(Source):
 
     def settings(self):
         t = self.current
-        return {"queue": self.queue, "index": self.index, "radio": self.radio, "error": self.error,
+        return {"queue": self.queue, "index": self.index, "radio": self.radio, "repeat": self.repeat, "loopFrom": self.loop_from,
+                "error": self.error,
                 "track": {**t, "pos": round(self.frames / SR, 1)} if t else None}
 
     # --- controls (from the app)
-    def change(self, op=None, items=None, index=None, radio=None, **_):
+    def change(self, op=None, items=None, index=None, radio=None, repeat=None, **_):
         with self.lock:
             if radio is not None:
                 self.radio = bool(radio)
+            if repeat in ("off", "one", "all"):
+                self.repeat = repeat
             if op == "play":                       # play now: these, then whatever was after the current one
-                rest = self.queue[self.index + 1:] if self.index >= 0 else []
-                done = self.queue[: max(self.index, 0) + (1 if self.index >= 0 else 0)]
+                rest = self.queue[self.index + 1:] if 0 <= self.index < len(self.queue) else []
+                done = self.queue[: min(self.index + 1, len(self.queue))] if self.index >= 0 else []
                 self.queue = done + list(items or []) + rest
-                self.index = len(done)
+                self.index = self.loop_from = len(done)  # looping loops this (and what's queued after it)
                 self.skip()
             elif op == "add":
                 self.queue += list(items or [])
@@ -181,33 +187,66 @@ class YouTubeSource(Source):
                     self.skip()
             elif op == "next":
                 self.index += 1
+                if self.index >= len(self.queue) and self.repeat == "all" and self.queue:
+                    self.index = min(self.loop_from, len(self.queue) - 1)
+                self.skip()
+            elif op == "prev":                     # back a song (or to the start of this one, a few seconds in)
+                if self.frames / SR > 4 or self.index <= 0:
+                    self.index = max(self.index, 0)
+                else:
+                    self.index = min(self.index, len(self.queue)) - 1
                 self.skip()
             elif op == "jump" and index is not None and 0 <= int(index) < len(self.queue):
                 self.index = int(index)
+                self.loop_from = min(self.loop_from, self.index)
                 self.skip()
             elif op == "remove" and index is not None and 0 <= int(index) < len(self.queue):
                 i = int(index)
                 self.queue.pop(i)
+                if i < self.loop_from:
+                    self.loop_from -= 1
                 if i < self.index:
                     self.index -= 1
                 elif i == self.index:
                     self.skip()
-            elif op == "clear":
+            elif op == "clear":                    # everything but the song playing
                 self.queue = self.queue[self.index:self.index + 1] if self.current else []
                 self.index = 0 if self.queue else -1
+                self.loop_from = 0
+            self.loop_from = max(0, min(self.loop_from, len(self.queue) - 1))
+
+    def pause(self, buffered: float = 0.0):
+        """Stop decoding and remember where we were (less what the mixer had buffered and dropped): a stream left
+        idle is dropped by YouTube, so resuming reopens it from here rather than reading a dead connection."""
+        with self.lock:
+            if self.current and self.playing_id == self.index:
+                self.resume_at = (self.index, max(0.0, self.frames / SR - buffered))
+            self.playing_id = None
+            if self.proc:
+                self.proc.kill()
+                self.proc = None
+
+    def resume(self):
+        """Play again: from where it paused; after the end of the queue, from the start of what was last played."""
+        with self.lock:
+            if self.queue and not self.current:
+                self.index = min(self.loop_from, len(self.queue) - 1)
+                self.failures = 0
+                self.error = None
 
     def skip(self):
         """Stop the track being decoded: the next block starts whatever `index` now points at."""
         self.playing_id = None
+        self.resume_at = None
         self.error = None
         if self.proc:
             self.proc.kill()
 
     # --- audio
-    def ffmpeg(self, url: str, headers: dict):
+    def ffmpeg(self, url: str, headers: dict, seek: float = 0.0):
         hdr = "".join(f"{k}: {v}\r\n" for k, v in headers.items())
         return subprocess.Popen(["ffmpeg", "-loglevel", "error", "-reconnect", "1", "-reconnect_streamed", "1",
-                                 "-headers", hdr, "-i", url, "-vn", "-af", f"volume={GAIN_DB}dB",
+                                 *(["-ss", f"{seek:.2f}"] if seek > 0 else []), "-headers", hdr, "-i", url, "-vn", "-af", f"volume={GAIN_DB}dB",
                                  "-f", "s16le", "-ac", "2", "-ar", str(SR), "-"],
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
@@ -233,6 +272,8 @@ class YouTubeSource(Source):
     def start(self) -> bool:
         """Start the track at `index`; at the end of the queue, radio adds more. False when there's nothing to play."""
         with self.lock:
+            if self.index >= len(self.queue) and self.repeat == "all" and self.queue:
+                self.index = min(self.loop_from, len(self.queue) - 1)
             if self.index >= len(self.queue) and self.radio and self.queue:
                 try:
                     seen = {t["videoId"] for t in self.queue}
@@ -258,8 +299,10 @@ class YouTubeSource(Source):
         with self.lock:
             if self.index != pos:                             # skipped while we looked it up
                 return False
-            self.proc = self.decoder(url, hdr)
-            self.playing_id, self.frames, self.started, self.failures = pos, 0, time.time(), 0
+            seek = self.resume_at[1] if self.resume_at and self.resume_at[0] == pos else 0.0
+            self.resume_at = None
+            self.proc = self.decoder(url, hdr, seek) if seek else self.decoder(url, hdr)
+            self.playing_id, self.frames, self.started, self.failures = pos, int(seek * SR), time.time(), 0
         self.prefetch(pos + 1)
         return True
 
@@ -276,7 +319,8 @@ class YouTubeSource(Source):
         if len(data) < 4:                                     # the track ended (or was skipped)
             with self.lock:
                 if self.proc is proc and self.playing_id == self.index:
-                    self.index += 1
+                    if self.repeat != "one":                  # one: the same song again
+                        self.index += 1
                     self.playing_id = None
                 self.proc = None if self.proc is proc else self.proc
             return np.zeros((0, 2))

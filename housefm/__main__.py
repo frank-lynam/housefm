@@ -3,7 +3,7 @@ import argparse
 import socket
 
 from . import __version__
-from .server import CONFIG, Handler, serve
+from .server import CONFIG, Handler, password_file, serve
 
 
 def main():
@@ -14,7 +14,8 @@ def main():
     a = p.parse_args()
     srv = serve(a.host, a.port)
     name = socket.gethostname()
-    print(f"housefm {__version__}: open http://{name}:{a.port}/ on your phone (settings in {CONFIG})", flush=True)
+    print(f"housefm {__version__}: open http://{name}:{a.port}/ on your phone (settings in {CONFIG}; "
+          f"the password, asked once per phone, in {password_file()})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 os.environ["HOUSEFM_CONFIG"] = os.path.join(tempfile.mkdtemp(), "config.json")
 with open(os.environ["HOUSEFM_CONFIG"], "w") as f:
     json.dump({"backend": "null"}, f)
-from housefm.audio import CHUNK, Mixer, Source, output_command  # noqa: E402
+from housefm.audio import CHUNK, SR, Mixer, Source, output_command  # noqa: E402
 from housefm.server import serve  # noqa: E402
 
 failed = False
@@ -76,7 +76,11 @@ class FakeMusic:
                 for i in range(3)]
 
 
-def fake_decoder(url, headers):                     # a quarter second of audio, then the end of the "track"
+seeks = []
+
+
+def fake_decoder(url, headers, seek=0.0):           # a quarter second of audio, then the end of the "track"
+    seeks.append((url, seek))
     return subprocess.Popen([sys.executable, "-c", "import sys; sys.stdout.buffer.write(bytes(44100 * 4 // 4))"],
                             stdout=subprocess.PIPE)
 
@@ -101,6 +105,75 @@ yt.change(op="play", items=[{"videoId": "now", "title": "now", "artist": "", "du
 check("play now goes right after the current track, the rest kept",
       [q["videoId"] for q in yt.queue[:3]] == ["s1", "now", "s2"] and yt.current["videoId"] == "now",
       [q["videoId"] for q in yt.queue[:4]])
+def plays(src, n):                                   # the next n songs heard, by videoId
+    heard = []
+    for _ in range(n * 6):
+        b = src.block()
+        if len(b) and src.current and (not heard or heard[-1] != src.current["videoId"] or src.frames <= len(b)):
+            heard.append(src.current["videoId"])
+        if len(heard) >= n:
+            break
+    return heard
+
+
+loop = YouTubeSource(music=FakeMusic(), decoder=fake_decoder)
+loop.change(op="play", items=songs[:1])
+loop.block(); loop.block()
+loop.change(op="play", items=songs[1:])            # an "album": s2, s3, played after s1
+loop.change(repeat="all", op="repeat")
+check("repeat all loops what was last played (the album), not the song before it",
+      plays(loop, 5) == ["s2", "s3", "s2", "s3", "s2"] and loop.radio, plays(loop, 0))
+loop.change(repeat="one", op="repeat")
+first = loop.current["videoId"]
+check("repeat one plays the same song again", plays(loop, 3) == [first] * 3)
+loop.change(repeat="off", op="repeat")
+loop.radio = False
+for _ in range(30):
+    loop.block()
+ended = loop.current is None
+loop.resume()
+check("at the end of the queue (no radio), play starts again from what was last played",
+      ended and loop.current["videoId"] == "s2", [ended, loop.current])
+loop.change(op="next"); loop.block()
+loop.frames = 0
+loop.change(op="prev")
+check("previous goes back a song (or to the start of this one, once it's a few seconds in)", loop.current["videoId"] == "s2")
+loop.block()
+loop.frames = int(SR * 30.5)
+loop.pause(buffered=0.5)
+check("pause stops the stream (YouTube drops idle ones) and remembers where it was", loop.proc is None and loop.resume_at == (loop.index, 30.0))
+seeks.clear()
+loop.resume(); loop.block()
+check("resume reopens the song from there", seeks and seeks[-1][1] == 30.0 and loop.frames >= int(SR * 30), seeks)
+loop.change(op="clear")
+check("clear up next keeps only the song playing", [q["videoId"] for q in loop.queue] == [loop.current["videoId"]] and loop.index == 0)
+
+import tempfile  # noqa: E402
+
+from housefm.files import FileSource  # noqa: E402
+
+lib_root = tempfile.mkdtemp()
+for rel in ("Xmas/2 Jingle.mp3", "Xmas/10 Holly.flac", "Xmas/deep/Synth Noel.mp4", "Xmas/notes.txt", "Other/a.wav"):
+    f = os.path.join(lib_root, rel); os.makedirs(os.path.dirname(f), exist_ok=True); open(f, "wb").close()
+fs = FileSource(lib_root, decoder=fake_decoder)
+top, xmas = fs.music.browse(""), fs.music.browse("Xmas")
+check("the music folder: folders, then playable files in natural order (videos too); other files left out",
+      [d["name"] for d in top["dirs"]] == ["Other", "Xmas"] and [f["name"] for f in xmas["files"]] == ["2 Jingle.mp3", "10 Holly.flac"]
+      and xmas["dirs"][0]["name"] == "deep" and xmas["up"] == "", [top, xmas])
+try:
+    fs.music.browse("../..")
+    escaped = True
+except ValueError:
+    escaped = False
+check("paths can't leave the music folder", not escaped)
+fs.change(op="play", items=fs.music.tracks("folder", "Xmas"))
+check("a folder plays as the queue, its folders' files too (a video's sound included)",
+      [q["videoId"] for q in fs.queue] == ["Xmas/2 Jingle.mp3", "Xmas/10 Holly.flac", "Xmas/deep/Synth Noel.mp4"] and fs.index == 0)
+fs.change(op="play", items=fs.music.tracks("file", "Xmas/deep/Synth Noel.mp4"))
+fs.change(op="repeat", repeat="one")
+check("a file plays as the whole queue; repeat one plays it over and over (Bubl\u00e9 season)",
+      [q["videoId"] for q in fs.queue] == ["Xmas/deep/Synth Noel.mp4"] and plays(fs, 3) == ["Xmas/deep/Synth Noel.mp4"] * 3
+      and seeks[-1][0].endswith("Synth Noel.mp4"))
 check("pasted links: a song, a short link, a playlist; text isn't a link",
       parse_link("https://music.youtube.com/watch?v=aBhrEv5Z7uc&si=x")["id"] == "aBhrEv5Z7uc"
       and parse_link("https://youtu.be/aBhrEv5Z7uc")["id"] == "aBhrEv5Z7uc"
@@ -113,11 +186,13 @@ srv = serve("127.0.0.1", 0)
 port = srv.server_address[1]
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{port}"
+TOKEN = ""
 
 
-def api(what, body=None):
+def api(what, body=None, token=None):
     req = urllib.request.Request(base + "/api/" + what, data=json.dumps(body or {}).encode() if body is not None else None,
-                                 headers={"Content-Type": "application/json"}, method="POST" if body is not None else "GET")
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + (TOKEN if token is None else token)},
+                                 method="POST" if body is not None else "GET")
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status, json.loads(r.read())
@@ -125,6 +200,20 @@ def api(what, body=None):
         return e.code, json.loads(e.read())
 
 
+from housefm.server import password_file  # noqa: E402
+
+pw = password_file().read_text().strip()
+check("a password is made on first start: long, random, readable by its owner only",
+      len(pw) >= 40 and oct(password_file().stat().st_mode & 0o777) == "0o600")
+code, _ = api("state", token="")
+code2, _ = api("play", {"playing": True}, token="nope")
+check("without signing in, the API answers nobody (reading or changing)", code == 401 and code2 == 401)
+t0 = time.time()
+code, bad = api("login", {"password": "hunter2"}, token="")
+check("a wrong password is refused, slowly", code == 403 and time.time() - t0 >= 1.9)
+code, ok = api("login", {"password": pw}, token="")
+TOKEN = ok.get("token", "")
+check("the right password gives this phone a token (not the password)", code == 200 and len(TOKEN) == 64 and pw not in TOKEN)
 code, st = api("state")
 check("the app's page and state are served", code == 200 and urllib.request.urlopen(base + "/").status == 200
       and st["zones"][0]["name"] == "Inside" and st["source"]["kind"] == "duskfm", st)
@@ -134,7 +223,7 @@ events = []
 
 
 def listen():
-    with urllib.request.urlopen(base + "/api/events", timeout=30) as r:
+    with urllib.request.urlopen(urllib.request.Request(base + "/api/events", headers={"Authorization": "Bearer " + TOKEN}), timeout=30) as r:
         for line in r:
             if line.startswith(b"data: "):
                 events.append(json.loads(line[6:]))
