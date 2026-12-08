@@ -129,7 +129,7 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
   <header>
     <h1>house<span>fm</span></h1>
     <span class="dot" id="dot" title="connected"></span>
-    <button class="icon" id="gear" aria-label="Setup">⚙︎</button>
+    <button class="icon" id="gear" aria-label="Setup" hidden>⚙︎</button>
   </header>
 
   <div class="error" id="error" hidden></div>
@@ -142,7 +142,7 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
     <p class="soon" id="loginMsg" style="margin:10px 0 0"></p>
   </form>
 
-  <section id="home">
+  <section id="home" hidden>
     <div class="card now" id="now">
       <button class="play" id="play" aria-label="Play">▶</button>
       <div class="what"><img class="art" id="art" alt="" hidden><div><b id="title">duskfm</b><small id="label">paused</small></div></div>
@@ -241,8 +241,10 @@ function api(path, opts = {}) {
     return r;
   });
 }
-function signIn(msg = "") {
-  $("login").hidden = false; $("home").hidden = true; $("setup").hidden = true; $("loginMsg").textContent = msg;
+function signIn(msg = "") {                    // nothing of the app shows until a state has loaded with a good token
+  live++; S = null;
+  $("login").hidden = false; $("home").hidden = true; $("setup").hidden = true; $("gear").hidden = true; $("gear").textContent = "⚙︎";
+  $("loginMsg").textContent = msg;
   setTimeout(() => $("pw").focus(), 50);
 }
 $("login").onsubmit = async e => {
@@ -252,7 +254,7 @@ $("login").onsubmit = async e => {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { $("loginMsg").textContent = j.error || "That didn't work"; return; }
   token = j.token; localStorage.setItem("housefm-token", token); $("pw").value = "";
-  $("login").hidden = true; $("home").hidden = false; start();
+  $("login").hidden = true; start();
 };
 
 async function post(what, body = {}) {
@@ -349,7 +351,7 @@ slider($("breath"), v => post("source", {breath: v / 100}));
 slider($("boost"), v => post("source", {boost: v}), v => $("boostOut").textContent = v > 0 ? `+${v} dB` : "off");
 slider($("rain"), v => post("source", {rain: v / 100}));
 $("drift").onclick = () => post("source", {drift: !S.source.duskfm.drift});
-$("gear").onclick = () => { const s = $("setup").hidden; $("setup").hidden = !s; $("home").hidden = s; $("gear").textContent = s ? "✕" : "⚙︎"; };
+$("gear").onclick = () => { if (!S) return; const s = $("setup").hidden; $("setup").hidden = !s; $("home").hidden = s; $("gear").textContent = s ? "✕" : "⚙︎"; };
 $("card").onchange = e => post("output", {card: e.target.value});
 $("channels").onchange = e => post("output", {channels: +e.target.value});
 $("backend").onchange = e => post("output", {backend: e.target.value});
@@ -523,7 +525,12 @@ async function connect() {
     await new Promise(res => setTimeout(res, 2000));
   }
 }
-function start() { api("state").then(r => r.ok ? r.json() : null).then(j => { if (j) { render(j); connect(); } }); }
+function start() {
+  api("state").then(r => r.ok ? r.json() : null).then(j => {
+    if (!j) return;
+    render(j); $("home").hidden = false; $("gear").hidden = false; connect();
+  }).catch(() => signIn("Can't reach housefm right now."));
+}
 if (token) start(); else signIn();
 })();
 </script>
