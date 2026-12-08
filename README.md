@@ -17,8 +17,9 @@ housefm                     # then open http://<this machine>:8050/ on your phon
 by its owner only. Each phone asks for it once and keeps a token (never the password). Change it by editing or
 deleting the file and restarting: every phone signs in again. Wrong guesses wait two seconds each.
 
-- **Speakers:** each zone on or off, its volume, and one slider for all of them.
-- **duskfm:** its presets, the lo-fi ↔ synthwave dial, energy, drift, boost and rain.
+- **Speakers** (folded away at the bottom, so a scroll never nudges a volume; the summary says what's on): each zone
+  on or off, its volume, and one slider for all of them. What's playing stays pinned at the top as you scroll.
+- **duskfm:** its presets and seasons; the dials (lo-fi ↔ synthwave, energy, sheen, breath, drift, boost, rain) folded under "Tune it".
 - **YouTube Music:** search songs, albums and playlists (or paste a YouTube link); tap to play now, + to queue.
   Radio carries on with similar songs when the queue runs out. Looking at a tab doesn't change what's playing:
   playing something does.
