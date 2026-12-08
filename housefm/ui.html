@@ -61,6 +61,9 @@ details.fold>summary .vals{color:var(--dim);font-size:13px;flex:1;min-width:0;te
 details.fold>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--dim);border-bottom:2px solid var(--dim);transform:rotate(45deg);transition:transform .2s;margin:-4px 4px 0}
 details.fold[open]>summary::after{transform:rotate(-135deg);margin-top:4px}
 details.fold .inner{padding:0 16px 16px}
+details.fold.sub{margin-top:10px}
+details.fold.sub>summary{padding:8px 2px}
+details.fold.sub>summary .what{font-size:14px;color:var(--dim)}
 details.fold .dial:first-child{margin-top:0}
 #speakers .zone{background:var(--card2);border-radius:14px;padding:14px;margin:0 0 10px}
 #speakers .allvol{padding:4px 2px 0}
@@ -201,14 +204,19 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
       <div class="card">
         <form id="searchForm"><input type="search" id="q" placeholder="Search, or paste a YouTube link" enterkeyhint="search" autocomplete="off"></form>
         <div class="chips" id="ytKinds"><button class="chip on" data-k="songs">Songs</button><button class="chip" data-k="albums">Albums</button><button class="chip" data-k="playlists">Playlists</button></div>
-        <div class="list" id="results"></div>
+        <details class="fold sub" id="resFold" data-fold="results" open hidden>
+          <summary><span class="what">Results</span><span class="vals" id="resvals"></span></summary>
+          <div class="list" id="results"></div>
+        </details>
       </div>
-      <div class="sec">Up next</div>
-      <div class="card">
+      <details class="card fold" data-fold="ytqueue" open>
+        <summary><span class="what">Up next</span><span class="vals" id="ytqvals"></span></summary>
+        <div class="inner">
         <div class="row" style="margin:0 0 6px"><span>Radio<small>when the queue ends, keep going with similar songs</small></span><button class="switch" id="radio" aria-label="Radio"></button></div>
         <div class="qtools"><button class="chip" data-repeat="youtube">Repeat: off</button><button class="chip" data-clear="youtube">Clear up next</button></div>
         <div class="list" id="queue"></div>
-      </div>
+        </div>
+      </details>
     </div>
     <div id="filesPanel" hidden>
       <div class="card">
@@ -216,11 +224,13 @@ input[type=search]:focus{outline:2px solid var(--lilac);outline-offset:1px}
           <button class="btn glow" id="fPlayAll">▶ Play all</button></div>
         <div class="list" id="fList"></div>
       </div>
-      <div class="sec">Up next</div>
-      <div class="card">
+      <details class="card fold" data-fold="fqueue" open>
+        <summary><span class="what">Up next</span><span class="vals" id="fqvals"></span></summary>
+        <div class="inner">
         <div class="qtools"><button class="chip" data-repeat="files">Repeat: off</button><button class="chip" data-clear="files">Clear up next</button></div>
         <div class="list" id="fQueue"></div>
-      </div>
+        </div>
+      </details>
     </div>
 
     <details class="card fold" id="speakers" data-fold="speakers">
@@ -346,13 +356,15 @@ $("searchForm").onsubmit = e => { e.preventDefault(); $("q").blur(); search(); }
 $("radio").onclick = () => post("youtube", {op: "radio", radio: !S.source.youtube.radio});
 async function search() {
   const q = $("q").value.trim(), box = $("results"), seq = ++searchSeq;
-  if (!q) { box.textContent = ""; return; }
+  if (!q) { box.textContent = ""; $("resFold").hidden = true; return; }
+  $("resFold").hidden = false; $("resFold").open = true; $("resvals").textContent = "";
   box.innerHTML = `<div class="hint">Searching…</div>`;
   const r = await api(`search?q=${encodeURIComponent(q)}&kind=${ytKind}`);
   const j = await r.json().catch(() => ({}));
   if (seq !== searchSeq) return;                       // a newer search has started
   if (!r.ok) { box.innerHTML = `<div class="hint">${esc(j.error || "Search didn't work")}</div>`; return; }
   box.textContent = "";
+  $("resvals").textContent = j.results.length ? `${j.results.length} for “${q}”` : "nothing found";
   if (!j.results.length) box.innerHTML = `<div class="hint">Nothing found.</div>`;
   for (const it of j.results) {
     const row = item(it.thumb, it.title, it.subtitle, "+", () => ytAdd(it, row));
@@ -389,7 +401,8 @@ addEventListener("scroll", () => $("now").classList.toggle("mini", scrollY > 90)
 
 // --- folds: remembered on this phone
 for (const d of document.querySelectorAll("details[data-fold]")) {
-  d.open = localStorage.getItem("housefm-fold-" + d.dataset.fold) === "open";
+  const was = localStorage.getItem("housefm-fold-" + d.dataset.fold);
+  if (was) d.open = was === "open";                    // else as the page has it (queues and results open)
   d.addEventListener("toggle", () => localStorage.setItem("housefm-fold-" + d.dataset.fold, d.open ? "open" : "closed"));
 }
 
@@ -441,6 +454,9 @@ function render(s) {
 const esc = t => String(t).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const PRESET_AT = {lofi: [0, .45], chillhop: [.12, .65], chillwave: [.5, .45], synthwave: [.92, .6], nightdrive: [1, .85], ambient: [.45, 0]};
 function drawQueue(yt, box, kind) {
+  const left = yt.queue.length - Math.max(0, yt.index + 1), now = yt.queue[yt.index];
+  $(kind === "files" ? "fqvals" : "ytqvals").textContent = !yt.queue.length ? "empty"
+    : [now ? `▶ ${now.title}` : "", `${left} more`, (yt.repeat || "off") !== "off" ? `repeat ${yt.repeat}` : ""].filter(Boolean).join(" · ");
   const sig = JSON.stringify([yt.queue.map(q => q.videoId), yt.index, yt.repeat, yt.loopFrom]);
   if (box.dataset.sig === sig) return;
   box.dataset.sig = sig; box.textContent = "";
