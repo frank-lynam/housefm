@@ -9,10 +9,13 @@ import copy
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
+import struct
 import threading
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
@@ -272,9 +275,13 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "/manifest.json":
             self.json({"name": "housefm", "short_name": "housefm", "start_url": ".", "display": "standalone",
                        "background_color": "#14111c", "theme_color": "#14111c",
-                       "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
+                       "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+                                 {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+                                 {"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]})
         elif path == "/icon.svg":
             self.send(200, ICON.encode(), "image/svg+xml")
+        elif path in ("/icon-192.png", "/icon-512.png"):
+            self.send(200, icon_png(int(path[6:9])), "image/png")
         elif path == "/api/state":
             self.json(self.house.state())
         elif path == "/api/events":
@@ -333,8 +340,55 @@ class Handler(BaseHTTPRequestHandler):
 
 ICON = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="14" fill="#14111c"/>'
         '<path d="M14 34 L32 18 L50 34" fill="none" stroke="#ff9a6b" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>'
-        '<path d="M22 46 q10 -10 20 0" fill="none" stroke="#b99cff" stroke-width="4" stroke-linecap="round"/>'
-        '<circle cx="32" cy="47" r="3" fill="#b99cff"/></svg>')
+        '<path d="M27.02 45.82 A6.5 6.5 0 0 1 36.98 45.82 M22.42 41.96 A12.5 12.5 0 0 1 41.58 41.96" fill="none" stroke="#b99cff" stroke-width="3.8" stroke-linecap="round"/>'
+        '<circle cx="32" cy="50" r="3" fill="#b99cff"/></svg>')
+
+_PNGS: dict[int, bytes] = {}
+
+
+def icon_png(n: int) -> bytes:
+    """The icon as a PNG (an installed app on Android needs one: it can't use the SVG), drawn by code: the roof and the
+    sound under it, on the background to the edges ("maskable": Android shapes it, rather than shrinking it into a
+    white circle), everything inside the safe circle. Antialiased by distance."""
+    if n in _PNGS:
+        return _PNGS[n]
+    k = n / 64
+
+    def seg(x, y, ax, ay, bx, by):                   # distance to a line segment
+        dx, dy = bx - ax, by - ay
+        t = max(0.0, min(1.0, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)))
+        return ((x - ax - t * dx) ** 2 + (y - ay - t * dy) ** 2) ** 0.5
+
+    def cover(d, half):                              # how much of a pixel a stroke of half-width `half` covers
+        return max(0.0, min(1.0, (half - d) * k + 0.5))
+
+    def wave(x, y, r):                               # a sound wave over the dot: an arc 50° either side of up, round ends
+        th, end = math.atan2(x - 32, 50 - y), math.radians(50)
+        if abs(th) <= end:
+            return abs(((x - 32) ** 2 + (y - 50) ** 2) ** 0.5 - r)
+        ex, ey = 32 + r * math.sin(math.copysign(end, th)), 50 - r * math.cos(end)
+        return ((x - ex) ** 2 + (y - ey) ** 2) ** 0.5
+
+    bg, roof, sound = (20, 17, 28), (255, 154, 107), (185, 156, 255)
+    rows = bytearray()
+    for py in range(n):
+        rows.append(0)
+        for px in range(n):
+            x, y = (px + 0.5) / k, (py + 0.5) / k
+            glow = max(0.0, 1 - ((x - 32) ** 2 + (y - 30) ** 2) ** 0.5 / 34) * 0.35     # a soft light behind
+            c = [b + (r - b) * glow * 0.25 for b, r in zip(bg, sound)]
+            a = cover(min(seg(x, y, 14, 34, 32, 18), seg(x, y, 32, 18, 50, 34)), 2.5)
+            c = [cc + (r - cc) * a for cc, r in zip(c, roof)]
+            a = max(cover(wave(x, y, 6.5), 1.9), cover(wave(x, y, 12.5), 1.9), cover(((x - 32) ** 2 + (y - 50) ** 2) ** 0.5, 3.0))
+            c = [cc + (r - cc) * a for cc, r in zip(c, sound)]
+            rows += bytes(int(v) for v in c)
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b""))
+    _PNGS[n] = png
+    return png
 
 
 def serve(host: str = "0.0.0.0", port: int = 8050) -> ThreadingHTTPServer:

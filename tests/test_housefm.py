@@ -217,6 +217,11 @@ check("the right password gives this phone a token (not the password)", code == 
 code, st = api("state")
 check("the app's page and state are served", code == 200 and urllib.request.urlopen(base + "/").status == 200
       and st["zones"][0]["name"] == "Inside" and st["source"]["kind"] == "duskfm", st)
+
+mani = json.loads(urllib.request.urlopen(base + "/manifest.json").read())
+png = urllib.request.urlopen(base + "/icon-192.png").read()
+check("installable on a phone: PNG icons, maskable (an SVG alone gets a favicon in a white circle)",
+      png.startswith(b"\x89PNG") and any(i["type"] == "image/png" and "maskable" in i.get("purpose", "") for i in mani["icons"]), mani["icons"])
 check("YouTube Music is there too, with an empty queue and radio on",
       st["source"]["youtube"]["queue"] == [] and st["source"]["youtube"]["radio"] is True)
 events = []
